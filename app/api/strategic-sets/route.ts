@@ -103,10 +103,14 @@ async function cloneCategories(
   return catIdMap;
 }
 
-// Deep-copy every library KPI/metric (and their annual targets) from a source
-// set into the new set. formula_id is preserved as-is (formulas are global and
-// reusable across sets). Categories must already be cloned: KPI/metric
-// category_id values are remapped through catIdMap.
+// Deep-copy every library KPI/metric (and their annual targets and data-source
+// links) from a source set into the new set. formula_id is preserved as-is
+// (formulas are global and reusable across sets). Categories must already be
+// cloned: KPI/metric category_id values are remapped through catIdMap.
+//
+// Data sources are global too, so a copied link points at the same source and
+// keeps its mappings (they name the source's columns, never a KPI id). No feed
+// runs: the new set is a draft with no performance records to feed yet.
 async function cloneKpis(
   conn: PoolConnection,
   sourceSetId: number,
@@ -149,6 +153,11 @@ async function cloneKpis(
        SELECT ?, year_no, target_value FROM library_kpi_annual_target WHERE kpi_id = ?`,
       [newKpiId, k.id],
     );
+    await conn.query(
+      `INSERT INTO data_source_link (data_source_id, library_kpi_id, mappings, note)
+       SELECT data_source_id, ?, mappings, note FROM data_source_link WHERE library_kpi_id = ?`,
+      [newKpiId, k.id],
+    );
 
     const [srcMetrics] = await conn.query<RowDataPacket[]>(
       "SELECT * FROM library_metric WHERE kpi_id = ? ORDER BY sort_order, id",
@@ -171,6 +180,11 @@ async function cloneKpis(
       await conn.query(
         `INSERT INTO library_metric_annual_target (metric_id, year_no, target_value)
          SELECT ?, year_no, target_value FROM library_metric_annual_target WHERE metric_id = ?`,
+        [minsert.insertId, m.id],
+      );
+      await conn.query(
+        `INSERT INTO data_source_link (data_source_id, library_metric_id, mappings, note)
+         SELECT data_source_id, ?, mappings, note FROM data_source_link WHERE library_metric_id = ?`,
         [minsert.insertId, m.id],
       );
     }
