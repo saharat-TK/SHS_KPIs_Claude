@@ -98,7 +98,7 @@ test("the clone phrase matches case-insensitively and ignores outer spaces", () 
 test("clone copy says what is and is not copied", () => {
   assert.match(describeClone("categories", "Set A"), /categories of "Set A"/);
   assert.match(describeClone("categories", "Set A"), /not copied/);
-  assert.match(describeClone("all", "Set A"), /every category, KPI, sub-KPI and annual target/);
+  assert.match(describeClone("all", "Set A"), /every category, KPI, sub-KPI, annual target and data-source link/);
 });
 
 const createRoute = readFileSync(

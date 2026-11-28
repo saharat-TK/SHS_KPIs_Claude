@@ -483,7 +483,7 @@ function CreateSetModal({
           {
             value: "all" as const,
             label: "Clone everything",
-            hint: "Categories, KPIs, sub-KPIs and targets",
+            hint: "Categories, KPIs, sub-KPIs, targets and data-source links",
           },
         ]
       : []),

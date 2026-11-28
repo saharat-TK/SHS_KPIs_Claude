@@ -82,7 +82,7 @@ export function describeClone(mode: CloneMode, sourceName: string): string {
     return `Copies the categories of "${sourceName}". Its KPIs, sub-KPIs and targets are not copied.`;
   }
   if (mode === "all") {
-    return `Copies every category, KPI, sub-KPI and annual target of "${sourceName}".`;
+    return `Copies every category, KPI, sub-KPI, annual target and data-source link of "${sourceName}".`;
   }
   return "Starts with the default categories and no KPIs.";
 }
