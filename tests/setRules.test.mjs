@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   canDeleteSet,
   canEditStartYear,
@@ -117,4 +119,53 @@ test("a categories-only clone never copies KPIs", () => {
   // cloneKpis runs only under the "all" branch.
   assert.match(post, /if \(cloneMode === "all"\) \{\s*await cloneKpis\(/);
   assert.equal((post.match(/cloneKpis\(/g) ?? []).length, 1);
+});
+
+// A cloned set's data-source links must be independent copies: editing (or
+// unlinking) the original never touches the copy, and the other way round.
+const linkRoute = readFileSync(
+  new URL("../app/api/data-source-links/[id]/route.ts", import.meta.url),
+  "utf8",
+);
+
+test("cloning copies each data-source link into a new row on the new KPI or sub-KPI", () => {
+  const clone = createRoute.slice(
+    createRoute.indexOf("async function cloneKpis"),
+    createRoute.indexOf("export async function POST"),
+  );
+  // A fresh row per link: values copied, target swapped to the new id.
+  assert.match(
+    clone,
+    /INSERT INTO data_source_link \(data_source_id, library_kpi_id, mappings, note\)\s+SELECT data_source_id, \?, mappings, note FROM data_source_link WHERE library_kpi_id = \?`,\s+\[newKpiId, k\.id\]/,
+  );
+  assert.match(
+    clone,
+    /INSERT INTO data_source_link \(data_source_id, library_metric_id, mappings, note\)\s+SELECT data_source_id, \?, mappings, note FROM data_source_link WHERE library_metric_id = \?`,\s+\[minsert\.insertId, m\.id\]/,
+  );
+  // Nothing records where a copy came from, so nothing can sync it back.
+  assert.doesNotMatch(createRoute, /cloned_from_link|source_link_id/);
+});
+
+test("editing or unlinking a data-source link touches that one row only", () => {
+  const writes = linkRoute.match(/(UPDATE data_source_link SET \$\{[^}]*\}|DELETE FROM data_source_link)[^`"]*/g) ?? [];
+  assert.equal(writes.length, 2, "one edit and one unlink statement");
+  for (const sql of writes) assert.match(sql, /WHERE id = \?\s*$/, sql);
+});
+
+test("no other code edits a data-source link in place", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(e.name)) files.push(p);
+    }
+  };
+  walk(fileURLToPath(new URL("../app", import.meta.url)));
+  walk(fileURLToPath(new URL("../lib", import.meta.url)));
+  const updaters = files.filter((f) => /UPDATE data_source_link/.test(readFileSync(f, "utf8")));
+  assert.deepEqual(
+    updaters.map((f) => f.slice(f.lastIndexOf("/app/") + 1)),
+    ["app/api/data-source-links/[id]/route.ts"],
+  );
 });
