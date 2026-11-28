@@ -3,6 +3,7 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
 import { deleteBlockReason, startYearLockReason } from "@/lib/kpi/setRules";
+import { deleteSetLibrary } from "@/lib/kpi/cascadeDelete";
 
 export const dynamic = "force-dynamic";
 
@@ -169,29 +170,54 @@ export async function DELETE(
 ) {
   try {
     await requirePermission("configure_kpis");
-    // One atomic statement: only a draft set with no performance record goes.
-    // library_kpi / metrics / targets / categories cascade via FK ON DELETE
-    // CASCADE; performance_record has no cascade, so it would also refuse.
-    const [result] = await pool.query<ResultSetHeader>(
-      `DELETE FROM strategic_set
-        WHERE id = ? AND status = 'draft'
-          AND NOT EXISTS (SELECT 1 FROM performance_record r WHERE r.source_set_id = strategic_set.id)`,
-      [params.id],
-    );
-    if (result.affectedRows === 0) {
-      const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT ${SELECT_FIELDS} FROM strategic_set s WHERE s.id = ?`,
-        [params.id],
+    const setId = Number(params.id);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      // Lock the set row, then apply the guards: only a draft set with no
+      // performance record goes (performance_record has no cascade either).
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT ${SELECT_FIELDS} FROM strategic_set s WHERE s.id = ? FOR UPDATE`,
+        [setId],
       );
       if (rows.length === 0) {
+        await conn.rollback();
         return NextResponse.json({ error: "Strategic set not found" }, { status: 404 });
       }
-      return NextResponse.json(
-        { error: deleteBlockReason(rows[0] as never) ?? "Strategic set cannot be deleted" },
-        { status: 409 },
+      const set = rows[0];
+      if (set.status !== "draft" || Number(set.performanceRecordCount) > 0) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: deleteBlockReason(set as never) ?? "Strategic set cannot be deleted" },
+          { status: 409 },
+        );
+      }
+      // Removed explicitly, leaf first: a set-level cascade leaves sub-KPIs
+      // behind on this MySQL (see lib/kpi/cascadeDelete.ts).
+      await deleteSetLibrary(conn, setId);
+      // The same guard again, in the statement itself: if a performance record
+      // appeared meanwhile, nothing goes and the rollback restores the library.
+      const [result] = await conn.query<ResultSetHeader>(
+        `DELETE FROM strategic_set
+          WHERE id = ? AND status = 'draft'
+            AND NOT EXISTS (SELECT 1 FROM performance_record r WHERE r.source_set_id = strategic_set.id)`,
+        [setId],
       );
+      if (result.affectedRows === 0) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: deleteBlockReason(set as never) ?? "Strategic set cannot be deleted" },
+          { status: 409 },
+        );
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
     }
-    return NextResponse.json({ id: Number(params.id) });
+    return NextResponse.json({ id: setId });
   } catch (err) {
     const authError = actorErrorResponse(err);
     if (authError) return authError;

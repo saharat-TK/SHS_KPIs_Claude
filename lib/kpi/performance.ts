@@ -2,6 +2,7 @@
 // record and re-sync it later. Both run inside a caller-provided transaction.
 import type { PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import type { QuarterlyTargetMode } from "@/lib/types";
+import { deletePerfKpis, deletePerfMetrics } from "./cascadeDelete.ts";
 
 interface RollupRow {
   weight: number;
@@ -441,18 +442,18 @@ export async function syncRecordFromLibrary(conn: PoolConnection, recordId: numb
         keptMetricIds.add(await copyMetricInto(conn, perfKpiId, m));
       }
     }
-    for (const pm of perfMetrics) {
-      if (!keptMetricIds.has(pm.id)) {
-        await conn.query("DELETE FROM perf_metric WHERE id = ?", [pm.id]);
-      }
-    }
+    await deletePerfMetrics(
+      conn,
+      perfMetrics.filter((pm) => !keptMetricIds.has(pm.id)).map((pm) => pm.id),
+    );
   }
 
-  for (const p of perfKpis) {
-    if (!keptKpiIds.has(p.id)) {
-      await conn.query("DELETE FROM perf_kpi WHERE id = ?", [p.id]);
-    }
-  }
+  // Explicit, leaf first: deleting a perf_kpi alone would leave its
+  // sub-KPIs' targets and progress behind (see lib/kpi/cascadeDelete.ts).
+  await deletePerfKpis(
+    conn,
+    perfKpis.filter((p) => !keptKpiIds.has(p.id)).map((p) => p.id),
+  );
 
   await conn.query(
     "UPDATE performance_record SET last_synced_at = CURRENT_TIMESTAMP WHERE id = ?",
