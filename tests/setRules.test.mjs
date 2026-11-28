@@ -77,6 +77,18 @@ test("DELETE only removes a draft set with no performance record, atomically", (
   assert.match(del, /status: 409/);
 });
 
+test("DELETE removes the set's library explicitly, in one transaction", () => {
+  const del = route.slice(route.indexOf("export async function DELETE"));
+  // A set-level FK cascade only reaches the first KPI's sub-KPIs on MySQL 9.x.
+  assert.match(del, /beginTransaction/);
+  assert.match(del, /deleteSetLibrary\(conn, setId\)/);
+  assert.ok(
+    del.indexOf("deleteSetLibrary(conn") < del.indexOf("DELETE FROM strategic_set"),
+    "children go before the set row",
+  );
+  assert.match(del, /rollback/);
+});
+
 test("PATCH guards the start year and reports a duplicate year as 409", () => {
   const patch = route.slice(
     route.indexOf("export async function PATCH"),

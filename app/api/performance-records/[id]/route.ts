@@ -3,6 +3,7 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { isPerformanceStatus } from "@/lib/kpi/performanceRecordStatus";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { deleteRecordContents } from "@/lib/kpi/cascadeDelete";
 
 export const dynamic = "force-dynamic";
 
@@ -93,13 +94,26 @@ export async function DELETE(
 ) {
   try {
     await requirePermission("configure_kpis");
-    // perf_kpi / perf_metric / targets / progress cascade via FK.
-    const [result] = await pool.query<ResultSetHeader>(
-      "DELETE FROM performance_record WHERE id = ?",
-      [params.id],
-    );
-    if (result.affectedRows === 0) {
-      return NextResponse.json({ error: "Performance record not found" }, { status: 404 });
+    // Everything under the record goes explicitly, leaf first: a cascade more
+    // than one level deep is unreliable here (see lib/kpi/cascadeDelete.ts).
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await deleteRecordContents(conn, Number(params.id));
+      const [result] = await conn.query<ResultSetHeader>(
+        "DELETE FROM performance_record WHERE id = ?",
+        [params.id],
+      );
+      if (result.affectedRows === 0) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Performance record not found" }, { status: 404 });
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
     }
     return NextResponse.json({ id: Number(params.id) });
   } catch (err) {

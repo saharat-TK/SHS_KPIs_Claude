@@ -9,6 +9,7 @@ import {
 } from "@/lib/kpi/performance";
 import { validateWeight } from "@/lib/kpi/weight";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { deleteLibraryMetrics } from "@/lib/kpi/cascadeDelete";
 
 export const dynamic = "force-dynamic";
 
@@ -169,11 +170,9 @@ export async function DELETE(
       }
 
       const setId = await setIdForMetric(conn, metricId);
-      const [result] = await conn.query<ResultSetHeader>(
-        "DELETE FROM library_metric WHERE id = ?",
-        [metricId],
-      );
-      if (result.affectedRows === 0) {
+      // Its data-source links go explicitly: data_source_link may have no FK.
+      const deleted = await deleteLibraryMetrics(conn, [metricId]);
+      if (deleted === 0) {
         await conn.rollback();
         return NextResponse.json({ error: "Metric not found" }, { status: 404 });
       }

@@ -12,6 +12,7 @@ import { isCalculationType } from "@/lib/types";
 import { edpexAreaFitsTopic, normaliseEdpex } from "@/lib/kpi/edpex";
 import { loadEdpexCatalog } from "@/lib/kpi/edpexServer";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { deleteLibraryKpis } from "@/lib/kpi/cascadeDelete";
 
 export const dynamic = "force-dynamic";
 
@@ -225,11 +226,10 @@ export async function DELETE(
       }
 
       const setId = await setIdForKpi(conn, kpiId);
-      const [result] = await conn.query<ResultSetHeader>(
-        "DELETE FROM library_kpi WHERE id = ?",
-        [kpiId],
-      );
-      if (result.affectedRows === 0) {
+      // Sub-KPIs, targets and data-source links go explicitly — see
+      // lib/kpi/cascadeDelete.ts for why the FK cascade isn't enough.
+      const deleted = await deleteLibraryKpis(conn, [kpiId]);
+      if (deleted === 0) {
         await conn.rollback();
         return NextResponse.json({ error: "KPI not found" }, { status: 404 });
       }

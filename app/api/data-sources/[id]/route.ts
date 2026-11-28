@@ -103,13 +103,26 @@ export async function DELETE(
 ) {
   try {
     await requirePermission("configure_kpis");
-    // Columns, entries and links cascade via FK.
-    const [result] = await pool.query<ResultSetHeader>(
-      "DELETE FROM data_source WHERE id = ?",
-      [params.id],
-    );
-    if (result.affectedRows === 0) {
-      return NextResponse.json({ error: "Data source not found" }, { status: 404 });
+    // Columns and entries cascade via FK (one level). Links are removed
+    // explicitly: data_source_link may have no FK at all in this database.
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query("DELETE FROM data_source_link WHERE data_source_id = ?", [params.id]);
+      const [result] = await conn.query<ResultSetHeader>(
+        "DELETE FROM data_source WHERE id = ?",
+        [params.id],
+      );
+      if (result.affectedRows === 0) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Data source not found" }, { status: 404 });
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
     }
     return NextResponse.json({ id: Number(params.id) });
   } catch (err) {
