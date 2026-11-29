@@ -2,11 +2,13 @@
 // grid on the set page and the bulk POST that persists it.
 //
 // A batch row carries just enough to place a KPI in the set: its name, type,
-// one category, owning committee, a description and its optional EdPEx topic /
-// area / indicator code, and optionally its 5-year and Year 1–5 targets.
+// one category, owning committee, a description (CSV/paste only — the grids
+// leave it out), its unit, its optional EdPEx topic / area / indicator code,
+// and its targets: a required 5-year target, Year 5
+// equal to it, and optional Years 1–4 that may not exceed it.
 // Everything else (calculation, thresholds, variables) is configured afterwards
 // in the KPI editor, so rows land with the same defaults as the single-create POST plus
-// the weight/unit below.
+// the weight below (and unit Item when none is given).
 //
 // No runtime imports beyond sibling modules: tests load this file directly
 // under node's type-stripping.
@@ -38,7 +40,11 @@ export interface KpiBatchRow {
   kpiType: string;
   categoryId: string;
   committeeId: string;
+  /** Free text. Carried by paste, CSV import and the template; the grids do
+   *  not show it, and Batch Edit never changes a KPI's description. */
   description: string;
+  /** Measurement unit, an admin unit's English name; "" means Item. */
+  unit: string;
   /** EdPEx topic id ("7.1") and area id ("7.1ข"); optional, and the area must
    *  be one of the topic's. */
   edpexTopicId: string;
@@ -46,8 +52,8 @@ export interface KpiBatchRow {
   /** The KPI's row in the EdPEx SAR ("7.1ข-4"); optional free text that must
    *  start with the area when one is set. */
   edpexIndicatorCode: string;
-  /** Optional targets, as typed. The cap rule applies: each year's target must
-   *  not exceed the 5-year target (lib/kpi/targets.ts). */
+  /** Targets, as typed. The 5-year target is required, Year 5 must equal it,
+   *  and Years 1–4 are optional but may not exceed it (kpiBatchTargetIssues). */
   fiveYearTarget: string;
   targetY1: string;
   targetY2: string;
@@ -67,11 +73,18 @@ export const KPI_BATCH_YEAR_KEYS = [
 
 const TARGET_KEYS = ["fiveYearTarget", ...KPI_BATCH_YEAR_KEYS] as const;
 
+/** The six target fields, 5-year first. */
+export type KpiBatchTargetKey = (typeof TARGET_KEYS)[number];
+export const KPI_BATCH_TARGET_KEYS: readonly KpiBatchTargetKey[] = TARGET_KEYS;
+
 export interface KpiBatchLookups {
   kpiTypes: { id: string; label: string }[];
   categories: Pick<KpiCategoryRecord, "id" | "kpiType" | "label">[];
   committees: { id: string; name: string }[];
   edpex: EdpexCatalog;
+  /** Unit names a row may use (admin units' English names). Omitted, the
+   *  unit is not checked. */
+  units?: string[];
 }
 
 export interface KpiBatchRowCheck {
@@ -89,9 +102,10 @@ export interface KpiBatchCheck {
   duplicateCount: number;
 }
 
-/** The columns in grid, paste and CSV order. Later additions go last — the
- *  EdPEx pair, then the indicator code — so a shorter paste or file from before
- *  they existed still lines up.
+/** The columns in paste and CSV order (each grid sets its own on-screen
+ *  order). Later additions go last — the EdPEx pair, the indicator code, then
+ *  Unit after the targets — so a shorter paste from before they existed still
+ *  lines up; CSV columns are matched by header, so their order is free.
  *  `aliases` are other headers a template upload accepts for the column. */
 export const KPI_BATCH_COLUMNS = [
   { key: "name", label: "Name", aliases: ["KPI Name"] },
@@ -116,6 +130,7 @@ export const KPI_BATCH_COLUMNS = [
   { key: "targetY3", label: "Target Y3", aliases: ["Y3", "Year 3", "Year 3 Target"] },
   { key: "targetY4", label: "Target Y4", aliases: ["Y4", "Year 4", "Year 4 Target"] },
   { key: "targetY5", label: "Target Y5", aliases: ["Y5", "Year 5", "Year 5 Target"] },
+  { key: "unit", label: "Unit", aliases: ["Unit of measure", "Units"] },
 ] as const satisfies readonly {
   key: keyof KpiBatchRow;
   label: string;
@@ -140,6 +155,7 @@ export function emptyKpiBatchRow(defaults: Partial<KpiBatchRow> = {}): KpiBatchR
     categoryId: "",
     committeeId: "",
     description: "",
+    unit: "",
     edpexTopicId: "",
     edpexAreaId: "",
     edpexIndicatorCode: "",
@@ -163,6 +179,7 @@ export function normalizeKpiBatchRow(raw: unknown): KpiBatchRow {
     categoryId: str(r.categoryId),
     committeeId: str(r.committeeId),
     description: str(r.description),
+    unit: str(r.unit),
     edpexTopicId: str(r.edpexTopicId),
     edpexAreaId: str(r.edpexAreaId),
     edpexIndicatorCode: str(r.edpexIndicatorCode),
@@ -194,6 +211,40 @@ export function parseKpiTarget(text: string): number | null {
   const t = text.trim().replace(/[,\s]/g, "");
   if (!t) return null;
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+}
+
+/** What a target cell keeps while typing: digits and one decimal point.
+ *  Commas, spaces, signs and letters are dropped, so "1,250.5" → "1250.5".
+ *  (Targets are never negative, so "-" has no use here.) */
+export function sanitizeKpiTargetInput(text: string): string {
+  const kept = text.replace(/[^\d.]/g, "");
+  const dot = kept.indexOf(".");
+  return dot < 0 ? kept : kept.slice(0, dot + 1) + kept.slice(dot + 1).replace(/\./g, "");
+}
+
+/** A target as shown in a cell that is not being edited: thousands get commas
+ *  and decimals stay as typed ("1250.5" → "1,250.5"). Anything that is not a
+ *  plain number comes back unchanged. */
+export function formatKpiTargetDisplay(text: string): string {
+  const t = text.trim().replace(/,/g, "");
+  const m = /^(\d+)(\.\d*)?$/.exec(t);
+  if (!m) return text;
+  return m[1].replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (m[2] ?? "");
+}
+
+/** A target cell's text from a paste or file: separators stripped, so the row
+ *  holds the plain number the grid edits. Non-numbers are kept to be flagged. */
+const targetCell = (text: string | undefined) => {
+  const t = (text ?? "").trim();
+  return /^[\d,\s]*\.?\d*$/.test(t) ? t.replace(/[,\s]/g, "") : t;
+};
+
+/** The admin spelling of a unit name typed in any case; unknown text is kept
+ *  verbatim so the grid can flag it. */
+export function resolveUnitText(text: string, lookups: Pick<KpiBatchLookups, "units">): string {
+  const t = text.trim();
+  if (!t) return "";
+  return lookups.units?.find((u) => u.toLocaleLowerCase() === t.toLocaleLowerCase()) ?? t;
 }
 
 /** The row's targets, or the first one that is not a number. */
@@ -257,14 +308,65 @@ export function kpiBatchRowError(
   const edpex = normaliseEdpex(row, lookups.edpex);
   if (!edpex.ok) return edpex.error;
 
-  const targets = rowTargets(row);
-  if (!targets.ok) return targets.error;
-  if (targets.fiveYearTarget != null && targets.fiveYearTarget < 0) {
-    return "5-Year Target cannot be negative";
+  const unit = row.unit.trim();
+  if (unit && lookups.units && !lookups.units.some((u) => u.toLocaleLowerCase() === unit.toLocaleLowerCase())) {
+    return `Unknown unit "${unit}"`;
   }
-  const cap = validateAnnualTargets(targets.fiveYearTarget, targets.years);
-  if (!cap.ok) return cap.error;
+
+  const issues = kpiBatchTargetIssues(row);
+  for (const key of TARGET_KEYS) if (issues[key]) return issues[key];
   return null;
+}
+
+/** Every target cell that breaks a rule, keyed by field, so a grid can mark the
+ *  exact cells. The rules, shared by Batch Add, Batch Edit and the bulk routes:
+ *    - the 5-year target is required, a number, and not negative;
+ *    - Year 5 must equal the 5-year target;
+ *    - Years 1–4 are optional, but none may exceed the 5-year target.
+ *  The single-KPI forms keep the looser rule in lib/kpi/targets.ts. */
+export function kpiBatchTargetIssues(
+  row: Pick<KpiBatchRow, KpiBatchTargetKey>,
+): Partial<Record<KpiBatchTargetKey, string>> {
+  const issues: Partial<Record<KpiBatchTargetKey, string>> = {};
+  const five = parseKpiTarget(row.fiveYearTarget);
+  if (five == null) issues.fiveYearTarget = "Each KPI needs a 5-Year Target";
+  else if (Number.isNaN(five)) issues.fiveYearTarget = "5-Year Target must be a number";
+  else if (five < 0) issues.fiveYearTarget = "5-Year Target cannot be negative";
+  // Comparisons only make sense against a usable 5-year target.
+  const cap = five != null && !Number.isNaN(five) && five >= 0 ? five : null;
+
+  for (const [i, key] of KPI_BATCH_YEAR_KEYS.entries()) {
+    const yearNo = i + 1;
+    const value = parseKpiTarget(row[key]);
+    if (value != null && Number.isNaN(value)) {
+      issues[key] = `Year ${yearNo} target must be a number`;
+    } else if (value != null && value < 0) {
+      issues[key] = `Year ${yearNo} target cannot be negative`;
+    } else if (cap == null) {
+      continue;
+    } else if (yearNo === 5) {
+      if (value !== cap) {
+        issues[key] = `Year 5 target must equal the 5-Year Target (${cap})`;
+      }
+    } else if (value != null) {
+      // Same check and wording as the editor's cap rule.
+      const check = validateAnnualTargets(cap, [{ yearNo, targetValue: value }]);
+      if (!check.ok) issues[key] = check.error;
+    }
+  }
+  return issues;
+}
+
+/** Set one target cell. The 5-year target and Year 5 must be equal, so typing
+ *  either one writes the same text to both. */
+export function setKpiBatchTarget<T extends Pick<KpiBatchRow, KpiBatchTargetKey>>(
+  row: T,
+  key: KpiBatchTargetKey,
+  value: string,
+): T {
+  return key === "fiveYearTarget" || key === "targetY5"
+    ? { ...row, fiveYearTarget: value, targetY5: value }
+    : { ...row, [key]: value };
 }
 
 /** Validate the whole grid. Duplicates are a warning only — two KPIs may
@@ -328,7 +430,7 @@ export function toKpiCreateInput(row: KpiBatchRow, lookups?: Pick<KpiBatchLookup
     routineCategoryId: routine ? categoryId : null,
     committeeId: row.committeeId.trim() || null,
     weight: KPI_BATCH_DEFAULTS.weight,
-    unit: KPI_BATCH_DEFAULTS.unit,
+    unit: row.unit.trim() || KPI_BATCH_DEFAULTS.unit,
     fiveYearTarget,
     /** Only the years that were filled. */
     annualTargets,
@@ -392,8 +494,10 @@ export function kpiBatchRowFromCells(
     topic = "",
     area = "",
     indicatorCode = "",
-    ...targetCells
+    ...rest
   ] = cells;
+  const targetCells = rest.slice(0, 6);
+  const unit = rest[6] ?? "";
   const kpiType = resolveKpiTypeText(type, lookups) || defaults.kpiType || "";
   let edpexTopicId = resolveEdpexTopicText(topic, lookups.edpex);
   const edpexAreaId = resolveEdpexAreaText(area, edpexTopicId, lookups.edpex);
@@ -404,15 +508,16 @@ export function kpiBatchRowFromCells(
     categoryId: resolveCategoryText(category, kpiType, lookups),
     committeeId: resolveCommitteeText(committee, lookups) || defaults.committeeId || "",
     description: description.trim(),
+    unit: resolveUnitText(unit, lookups),
     edpexTopicId,
     edpexAreaId,
     edpexIndicatorCode: indicatorCode.trim(),
-    fiveYearTarget: (targetCells[0] ?? "").trim(),
-    targetY1: (targetCells[1] ?? "").trim(),
-    targetY2: (targetCells[2] ?? "").trim(),
-    targetY3: (targetCells[3] ?? "").trim(),
-    targetY4: (targetCells[4] ?? "").trim(),
-    targetY5: (targetCells[5] ?? "").trim(),
+    fiveYearTarget: targetCell(targetCells[0]),
+    targetY1: targetCell(targetCells[1]),
+    targetY2: targetCell(targetCells[2]),
+    targetY3: targetCell(targetCells[3]),
+    targetY4: targetCell(targetCells[4]),
+    targetY5: targetCell(targetCells[5]),
   };
 }
 
@@ -504,7 +609,7 @@ export function buildKpiTemplateCsv(
   note("  Committee — optional. One of:");
   for (const c of lookups.committees) note(`      ${c.id} = ${c.name}`);
 
-  note("  Description — optional. Free text.");
+  note("  Description — optional. Free text (not shown in the grid, but saved with the KPI).");
 
   note("  EdPEx Topic — optional. The EdPEx Category 7 results item. One of:");
   for (const t of lookups.edpex) note(`      ${t.id} = ${t.name}`);
@@ -521,11 +626,15 @@ export function buildKpiTemplateCsv(
   note("  EdPEx Indicator — optional. The KPI's numbered row in the EdPEx SAR, e.g. 7.1ข-4.");
   note(`    Free text, up to ${EDPEX_INDICATOR_CODE_MAX} characters. When EdPEx Area is filled it must start with that area (7.1ข-…).`);
 
-  note("  5-Year Target — optional. A number.");
+  note("  5-Year Target — required. A number.");
   note(
-    `  Target Y1 … Target Y5 — optional. A number for each year of the set${startYear ? ` (Y1 = ${startYear} … Y5 = ${startYear + 4})` : ""}.`,
+    `  Target Y1 … Target Y5 — a number for each year of the set${startYear ? ` (Y1 = ${startYear} … Y5 = ${startYear + 4})` : ""}.`,
   );
-  note("    Targets are optional; each year's target must not exceed the 5-Year Target.");
+  note("    Target Y5 must equal the 5-Year Target; Y1–Y4 are optional and must not exceed it.");
+  note("    Numbers only; thousands separators (1,250) are fine.");
+
+  note(`  Unit — optional, ${KPI_BATCH_DEFAULTS.unit} when blank. One of:`);
+  for (const u of lookups.units ?? [KPI_BATCH_DEFAULTS.unit]) note(`      ${u}`);
 
   note();
   note(
@@ -557,12 +666,18 @@ export function kpiTemplateExampleRows(lookups: KpiBatchLookups): string[][] {
     "Academic service projects",
   ];
   const area = lookups.edpex.find((t) => t.areas.length > 0)?.areas[0];
-  // 5-Year Target, then Y1–Y5. The last example leaves them blank: optional.
+  // 5-Year Target, then Y1–Y5. Y5 always equals the 5-Year Target; the last
+  // example leaves Y1–Y4 blank, which is allowed.
   const targets = [
     ["90", "70", "75", "80", "85", "90"],
     ["10", "2", "4", "6", "8", "10"],
-    ["", "", "", "", "", ""],
+    ["12", "", "", "", "", "12"],
   ];
+  // A unit the set's admin list offers, falling back to Item.
+  const pickUnit = (want: string) =>
+    lookups.units?.find((u) => u.toLocaleLowerCase() === want.toLocaleLowerCase()) ??
+    KPI_BATCH_DEFAULTS.unit;
+  const units = [pickUnit("Percent"), KPI_BATCH_DEFAULTS.unit, KPI_BATCH_DEFAULTS.unit];
 
   return lookups.kpiTypes.slice(0, 3).map((type, i) => {
     const taxonomy = categoryTaxonomyForKpiType(type.id);
@@ -580,6 +695,7 @@ export function kpiTemplateExampleRows(lookups: KpiBatchLookups): string[][] {
       withEdpex ? area.id : "",
       withEdpex ? `${area.id}-1` : "",
       ...targets[i],
+      units[i],
     ];
   });
 }

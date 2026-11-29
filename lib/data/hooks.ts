@@ -659,6 +659,27 @@ export function useCreateLibraryKpi() {
 
 // One request for the whole Batch Add grid: the API inserts every row and syncs
 // active performance records once, so the batch lands entirely or not at all.
+export function useBulkUpdateLibraryKpis(setId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rows: (KpiBatchRow & { id: number })[]) =>
+      libraryKpisRepo.bulkUpdate(setId, rows),
+    meta: {
+      toast: (d: unknown) => {
+        const n = (d as { updated: number }).updated;
+        return `${n} ${n === 1 ? "KPI" : "KPIs"} updated`;
+      },
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.libraryKpis(setId) });
+      // An open KPI drawer or editor shows the old values otherwise.
+      qc.invalidateQueries({ queryKey: ["libraryKpi"] });
+      qc.invalidateQueries({ queryKey: qk.strategicSets });
+      invalidatePerformanceValues(qc);
+    },
+  });
+}
+
 export function useBulkCreateLibraryKpis(setId: number) {
   const qc = useQueryClient();
   return useMutation({
