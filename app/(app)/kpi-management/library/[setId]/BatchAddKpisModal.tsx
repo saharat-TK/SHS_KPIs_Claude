@@ -1,23 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Input, Modal, Select, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, Input, Modal, Select, Table, Td, Th, UnitSelect } from "@/components/ui";
 import { Icon } from "@/components/ui/Icon";
-import { useBulkCreateLibraryKpis, useEdpexCatalog } from "@/lib/data/hooks";
+import { useBulkCreateLibraryKpis, useEdpexCatalog, useUnits } from "@/lib/data/hooks";
 import { downloadCsv } from "@/lib/csv";
 import {
   KPI_BATCH_MAX_ROWS,
+  KPI_BATCH_TARGET_KEYS,
   KPI_BATCH_YEAR_KEYS,
   buildKpiTemplateCsv,
   categoriesForKpiType,
   checkKpiBatch,
   emptyKpiBatchRow,
   isBlankKpiBatchRow,
+  kpiBatchTargetIssues,
   parseKpiPaste,
   readKpiTemplateCsv,
+  setKpiBatchTarget,
   type KpiBatchLookups,
   type KpiBatchRow,
+  type KpiBatchTargetKey,
 } from "@/lib/kpi/kpiBatch";
+import { cn } from "@/lib/utils";
 import {
   areaAfterTopicChange,
   areasForTopic,
@@ -25,15 +30,24 @@ import {
   findEdpexArea,
 } from "@/lib/kpi/edpex";
 import type { KpiCategoryRecord } from "@/lib/types";
+import { TargetInput } from "./TargetInput";
+import { ROW_ERROR, nameCellClass } from "./batchGridStyles";
 
 const INITIAL_ROWS = 5;
 
 type GridRow = KpiBatchRow & { key: number };
-type FillColumn = "kpiType" | "categoryId" | "committeeId" | "edpexTopicId" | "edpexAreaId";
+type FillColumn =
+  | "kpiType"
+  | "categoryId"
+  | "committeeId"
+  | "edpexTopicId"
+  | "edpexAreaId"
+  | "unit";
 
-/** Quick-create many skeleton KPIs — name, type, category, committee, a
- *  description and an optional EdPEx topic / area / indicator code — to configure one by one in
- *  the KPI editor afterwards.
+/** Quick-create many skeleton KPIs — name, type, category, committee, unit,
+ *  an optional EdPEx topic / area / indicator code and the targets — to
+ *  configure one by one in the KPI editor afterwards. A description can come
+ *  in by paste or CSV; the grid does not show it.
  *
  *  Rows come from typing, from a paste out of Excel (into any Name cell), or
  *  from an uploaded CSV template; all three land in the same grid so they are
@@ -98,9 +112,17 @@ export function BatchAddKpisModal({
     () => ({ kpiType: defaultKpiType, committeeId: defaultCommitteeId }),
     [defaultKpiType, defaultCommitteeId],
   );
+  const unitsQ = useUnits();
   const lookups: KpiBatchLookups = useMemo(
-    () => ({ kpiTypes, categories, committees, edpex }),
-    [kpiTypes, categories, committees, edpex],
+    () => ({
+      kpiTypes,
+      categories,
+      committees,
+      edpex,
+      // Until the units load, leave the unit unchecked rather than flag it.
+      units: unitsQ.data?.map((u) => u.unitNameEn),
+    }),
+    [kpiTypes, categories, committees, edpex, unitsQ.data],
   );
 
   const keyed = (row: KpiBatchRow): GridRow => ({ ...row, key: nextKey.current++ });
@@ -151,6 +173,10 @@ export function BatchAddKpisModal({
         return next;
       }),
     );
+
+  // The 5-Year Target and Y5 must be equal, so typing either fills both.
+  const setTarget = (key: number, field: KpiBatchTargetKey, value: string) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? setKpiBatchTarget(r, field, value) : r)));
 
   const remove = (key: number) =>
     setRows((rs) => {
@@ -256,9 +282,10 @@ export function BatchAddKpisModal({
       open={open}
       onClose={onClose}
       size="full"
+      fillHeight
       gutter="roomy"
       title="Batch Add KPIs"
-      subtitle="Create draft KPIs in one go, with optional targets; configure calculation and sub-KPIs in each KPI's editor."
+      subtitle="Create draft KPIs in one go, each with its 5-Year Target; configure calculation and sub-KPIs in each KPI's editor."
       footer={
         <>
           <div className="mr-auto flex flex-wrap items-center gap-sm">
@@ -290,8 +317,9 @@ export function BatchAddKpisModal({
         </>
       }
     >
-      {/* min-w-0 lets the table scroll inside the dialog instead of widening it. */}
-      <div className="flex min-w-0 flex-col gap-md">
+      {/* min-w-0 lets the table scroll inside the dialog instead of widening it;
+          flex-1 + min-h-0 let it take the height the toolbar and help leave. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-md">
         <div className="flex flex-wrap items-center gap-sm">
           <Button
             size="sm"
@@ -343,7 +371,7 @@ export function BatchAddKpisModal({
             <Icon name="content_paste" size={16} />
             Paste rows from Excel into any Name cell — columns: Name, Type, Category,
             Committee, Description, EdPEx Topic, EdPEx Area, EdPEx Indicator, 5-Year
-            Target, Target Y1–Y5.
+            Target, Target Y1–Y5, Unit.
           </span>
         </div>
 
@@ -353,32 +381,39 @@ export function BatchAddKpisModal({
           </p>
         )}
 
-        <div className="min-w-0 overflow-hidden rounded border border-hairline">
-          <Table>
-            <thead>
+        <div className="min-h-[240px] min-w-0 flex-1 overflow-hidden rounded border border-hairline">
+          <Table scrollClassName="h-full overflow-y-auto">
+            {/* Column titles stay in view while the rows scroll. */}
+            <thead className="sticky top-0 z-20 bg-surface-lowest">
               <tr>
-                <Th className="bg-surface-lowest sm:sticky sm:left-0 sm:z-10 sm:shadow-[1px_0_0_theme(colors.hairline),4px_0_6px_-4px_rgba(0,0,0,0.12)] px-sm">KPI Name *</Th>
+                <Th
+                  className={cn(nameCellClass(), "align-middle sm:z-10 px-sm")}
+                  align="center"
+                >
+                  KPI Name *
+                </Th>
                 <FillTh label="Type" onFill={() => fillDown("kpiType")} />
                 <FillTh label="Category" onFill={() => fillDown("categoryId")} />
                 <FillTh label="Committee" onFill={() => fillDown("committeeId")} />
-                <Th className="px-sm">Description</Th>
                 <FillTh label="EdPEx Topic" onFill={() => fillDown("edpexTopicId")} />
                 <FillTh label="EdPEx Area" onFill={() => fillDown("edpexAreaId")} />
-                <Th className="px-sm">EdPEx Indicator</Th>
-                <Th className="px-xs whitespace-nowrap" align="right">
-                  <span title="5-Year Target">5-Yr</span>
+                <Th className="px-sm align-middle" align="center">EdPEx Indicator</Th>
+                <FillTh label="Unit" onFill={() => fillDown("unit")} />
+                <Th className="px-xs whitespace-nowrap align-middle" align="center">
+                  <span title="5-Year Target (required)">5-Yr *</span>
                 </Th>
                 {KPI_BATCH_YEAR_KEYS.map((key, y) => (
-                  <Th key={key} className="px-xs whitespace-nowrap" align="right">
+                  <Th key={key} className="px-xs whitespace-nowrap align-middle" align="center">
                     <span title={`Year ${y + 1} target`}>
                       Y{y + 1}
+                      {y === 4 && " *"}
                       {startYear ? (
                         <span className="block text-caption-sm text-mute">{startYear + y}</span>
                       ) : null}
                     </span>
                   </Th>
                 ))}
-                <Th className="px-sm">Status</Th>
+                <Th className="px-sm align-middle" align="center">Status</Th>
                 <Th className="px-sm">
                   <span className="sr-only">Remove</span>
                 </Th>
@@ -389,9 +424,17 @@ export function BatchAddKpisModal({
                 const rowCheck = check.rows[i];
                 const rowCategories = categoriesForKpiType(categories, row.kpiType);
                 const rowAreas = areasForTopic(edpex, row.edpexTopicId);
+                // A blank row is skipped, so its empty targets are not flagged.
+                const issues = rowCheck?.blank ? {} : kpiBatchTargetIssues(row);
+                // Any rule error turns the whole row red; blank rows stay white.
+                const hasError = !rowCheck?.blank && Boolean(rowCheck?.error);
                 return (
-                  <tr key={row.key} className="border-t border-hairline align-top">
-                    <Td className="bg-surface-lowest sm:sticky sm:left-0 sm:z-10 sm:shadow-[1px_0_0_theme(colors.hairline),4px_0_6px_-4px_rgba(0,0,0,0.12)] px-sm py-xs">
+                  <tr
+                    key={row.key}
+                    data-invalid={hasError || undefined}
+                    className={cn("border-t border-hairline align-top", hasError && ROW_ERROR)}
+                  >
+                    <Td className={cn(nameCellClass({ error: hasError, edge: true }), "sm:z-10 px-sm py-xs")}>
                       <Input
                         aria-label={`KPI name, row ${i + 1}`}
                         className="min-w-[14rem]"
@@ -454,17 +497,9 @@ export function BatchAddKpisModal({
                       </Select>
                     </Td>
                     <Td className="px-sm py-xs">
-                      <Input
-                        aria-label={`Description, row ${i + 1}`}
-                        className="min-w-[10rem]"
-                        value={row.description}
-                        onChange={(e) => update(row.key, { description: e.target.value })}
-                      />
-                    </Td>
-                    <Td className="px-sm py-xs">
                       <Select
                         aria-label={`EdPEx topic, row ${i + 1}`}
-                        className="w-[8rem]"
+                        className="w-[8rem] min-w-[8rem]"
                         value={row.edpexTopicId}
                         onChange={(e) => update(row.key, { edpexTopicId: e.target.value })}
                       >
@@ -480,7 +515,7 @@ export function BatchAddKpisModal({
                     <Td className="px-sm py-xs">
                       <Select
                         aria-label={`EdPEx area, row ${i + 1}`}
-                        className="w-[8rem]"
+                        className="w-[8rem] min-w-[8rem]"
                         value={row.edpexAreaId}
                         disabled={!row.edpexTopicId && !row.edpexAreaId}
                         onChange={(e) => update(row.key, { edpexAreaId: e.target.value })}
@@ -502,21 +537,32 @@ export function BatchAddKpisModal({
                     <Td className="px-sm py-xs">
                       <Input
                         aria-label={`EdPEx indicator code, row ${i + 1}`}
-                        className="w-[7rem]"
+                        className="w-[7rem] min-w-[7rem]"
                         maxLength={EDPEX_INDICATOR_CODE_MAX}
                         placeholder={row.edpexAreaId ? `${row.edpexAreaId}-1` : "7.1ข-4"}
                         value={row.edpexIndicatorCode}
                         onChange={(e) => update(row.key, { edpexIndicatorCode: e.target.value })}
                       />
                     </Td>
-                    {(["fiveYearTarget", ...KPI_BATCH_YEAR_KEYS] as const).map((key, t) => (
+                    <Td className="px-sm py-xs">
+                      <UnitSelect
+                        aria-label={`Unit, row ${i + 1}`}
+                        className={cn(
+                          "w-[8rem] min-w-[8rem]",
+                          rowCheck?.error?.startsWith("Unknown unit") &&
+                            "border-error bg-error/10 focus:border-error focus:ring-error",
+                        )}
+                        value={row.unit}
+                        onChange={(unit) => update(row.key, { unit })}
+                      />
+                    </Td>
+                    {KPI_BATCH_TARGET_KEYS.map((key, t) => (
                       <Td key={key} className="px-xs py-xs">
-                        <Input
-                          aria-label={`${t === 0 ? "5-Year Target" : `Year ${t} target`}, row ${i + 1}`}
-                          inputMode="decimal"
-                          className="w-[4.5rem] text-right"
+                        <TargetInput
+                          label={`${t === 0 ? "5-Year Target" : `Year ${t} target`}, row ${i + 1}`}
                           value={row[key]}
-                          onChange={(e) => update(row.key, { [key]: e.target.value })}
+                          issue={issues[key]}
+                          onChange={(value) => setTarget(row.key, key, value)}
                         />
                       </Td>
                     ))}
@@ -549,15 +595,17 @@ export function BatchAddKpisModal({
         </div>
 
         <p className="text-caption-sm text-mute">
-          New KPIs start as drafts (marked D) with weight 100% and unit Item, and stay
+          New KPIs start as drafts (marked D) with weight 100% (unit Item unless chosen), and stay
           out of performance records until first saved in the KPI editor. Routine
           KPIs use the ด้านที่ categories; every other type uses the Strategic
           categories. EdPEx Area lists only the areas of the row&apos;s EdPEx Topic, and an
           EdPEx Indicator (the SAR row, e.g. 7.1ข-4) must start with the row&apos;s area. The
           CSV template lists every allowed value in its # instruction lines; Type,
           Category, Committee and the EdPEx columns accept either the name shown
-          here or its code. Targets are optional numbers; each year&apos;s target must
-          not exceed the 5-Year Target.
+          here or its code. Every KPI needs a 5-Year Target, and Y5 must equal it —
+          typing either one fills the other; Y1–Y4 are optional and must not exceed
+          it. Targets take numbers only. A Description column in a paste or CSV is
+          saved with the KPI. Cells that break a rule are outlined in red.
         </p>
       </div>
     </Modal>
@@ -566,7 +614,7 @@ export function BatchAddKpisModal({
 
 function FillTh({ label, onFill }: { label: string; onFill: () => void }) {
   return (
-    <Th className="px-sm">
+    <Th className="px-sm align-middle" align="center">
       <span className="inline-flex items-center gap-xs whitespace-nowrap">
         {label}
         <button

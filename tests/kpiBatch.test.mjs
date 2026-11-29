@@ -15,6 +15,10 @@ import {
   toKpiCreateInput,
   kpiBatchColumnLabel,
   parseKpiTarget,
+  kpiBatchTargetIssues,
+  setKpiBatchTarget,
+  sanitizeKpiTargetInput,
+  formatKpiTargetDisplay,
   KPI_BATCH_COLUMNS,
 } from "../lib/kpi/kpiBatch.ts";
 
@@ -35,6 +39,7 @@ const LOOKUPS = {
     { id: "C01", name: "Academic Affairs" },
     { id: "C02", name: "Research" },
   ],
+  units: ["Item", "Percent", "Ratio"],
   edpex: [
     {
       id: "7.1",
@@ -64,8 +69,15 @@ const NO_TARGETS = {
   targetY5: "",
 };
 
+/** A valid row: the 5-year target is required and Y5 must equal it. */
 const row = (over = {}) =>
-  emptyKpiBatchRow({ name: "Graduate employment rate", kpiType: "strategic", ...over });
+  emptyKpiBatchRow({
+    name: "Graduate employment rate",
+    kpiType: "strategic",
+    fiveYearTarget: "90",
+    targetY5: "90",
+    ...over,
+  });
 
 test("a complete row has no error", () => {
   assert.equal(
@@ -150,6 +162,7 @@ test("pasted Excel rows resolve labels and fall back to defaults", () => {
     categoryId: "student_success",
     committeeId: "C01",
     description: "Within 1 year",
+    unit: "",
     edpexTopicId: "",
     edpexAreaId: "",
     edpexIndicatorCode: "",
@@ -184,6 +197,7 @@ test("the CSV template round-trips, with columns matched by header", () => {
       categoryId: "routine_area_1",
       committeeId: "C02",
       description: "Counts, by year",
+      unit: "",
       edpexTopicId: "",
       edpexAreaId: "",
       edpexIndicatorCode: "",
@@ -207,6 +221,7 @@ test("normalizeKpiBatchRow coerces a JSON body to strings", () => {
     categoryId: "",
     committeeId: "7",
     description: "",
+    unit: "",
     edpexTopicId: "",
     edpexAreaId: "",
     edpexIndicatorCode: "",
@@ -280,6 +295,8 @@ test("the template explains every column and lists the allowed values", () => {
     "Topic 7.2:",
     "7.2ก = ผลลัพธ์ด้านการมุ่งเน้นผู้เรียนและลูกค้ากลุ่มอื่น",
     "EdPEx Indicator — optional",
+    "Unit — optional, Item when blank",
+    "Description — optional. Free text (not shown in the grid",
     "Name starts with [Example] are completed examples",
     "They are skipped on upload",
   ]) {
@@ -290,7 +307,7 @@ test("the template explains every column and lists the allowed values", () => {
   const lines = template.replace(/^\uFEFF/, "").trimEnd().split("\n");
   const headerAt = lines.indexOf(
     "Name,Type,Category,Committee,Description,EdPEx Topic,EdPEx Area,EdPEx Indicator," +
-      "5-Year Target,Target Y1,Target Y2,Target Y3,Target Y4,Target Y5",
+      "5-Year Target,Target Y1,Target Y2,Target Y3,Target Y4,Target Y5,Unit",
   );
   assert.ok(headerAt > 0);
   assert.ok(lines.slice(0, headerAt).every((l) => l.startsWith("#") || l.startsWith('"#')));
@@ -306,6 +323,7 @@ test("the template explains every column and lists the allowed values", () => {
       categoryId: "",
       committeeId: "C02",
       description: "",
+      unit: "",
       edpexTopicId: "7.1",
       edpexAreaId: "7.1ข",
       edpexIndicatorCode: "",
@@ -387,9 +405,12 @@ test("the template carries completed example rows that are valid but never impor
   assert.equal(examples[2][2], "ด้านที่ 1-การผลิตบัณฑิต");
   // The first shows the optional EdPEx columns filled in.
   assert.deepEqual(examples[0].slice(5, 8), ["7.1", "7.1ก", "7.1ก-1"]);
-  // Targets: filled on the first two, blank on the last (they are optional).
-  assert.deepEqual(examples[0].slice(8), ["90", "70", "75", "80", "85", "90"]);
-  assert.deepEqual(examples[2].slice(8), ["", "", "", "", "", ""]);
+  // Targets: every example has a 5-Year Target with Y5 equal to it; the last
+  // leaves Y1–Y4 blank, which is allowed.
+  assert.deepEqual(examples[0].slice(8, 14), ["90", "70", "75", "80", "85", "90"]);
+  assert.deepEqual(examples[2].slice(8, 14), ["12", "", "", "", "", "12"]);
+  // Then a unit from the admin list.
+  assert.deepEqual(examples.map((r) => r[14]), ["Percent", "Item", "Item"]);
 
   // Read as ordinary cells, every example is a row with no error…
   for (const cells of examples) {
@@ -439,8 +460,52 @@ test("each year's target must not exceed the 5-year target (the editor's cap rul
     kpiBatchRowError(row({ fiveYearTarget: "90", targetY1: "95" }), LOOKUPS),
     /Year 1 target \(95\) must not exceed the 5-year target \(90\)/,
   );
-  // No 5-year target: no cap.
-  assert.equal(kpiBatchRowError(row({ targetY1: "500" }), LOOKUPS), null);
+});
+
+test("the 5-year target is required, and Y5 must equal it", () => {
+  assert.match(
+    kpiBatchRowError(row({ fiveYearTarget: "", targetY5: "" }), LOOKUPS),
+    /Each KPI needs a 5-Year Target/,
+  );
+  // A Y5 alone does not stand in for the 5-year target.
+  assert.match(kpiBatchRowError(row({ fiveYearTarget: "" }), LOOKUPS), /needs a 5-Year Target/);
+  assert.match(
+    kpiBatchRowError(row({ targetY5: "80" }), LOOKUPS),
+    /Year 5 target must equal the 5-Year Target \(90\)/,
+  );
+  assert.match(kpiBatchRowError(row({ targetY5: "" }), LOOKUPS), /Year 5 target must equal/);
+  // Equal as numbers, not as text.
+  assert.equal(kpiBatchRowError(row({ fiveYearTarget: "1,000", targetY5: "1000.0" }), LOOKUPS), null);
+  // Y1–Y4 stay optional.
+  assert.equal(kpiBatchRowError(row({ targetY2: "40" }), LOOKUPS), null);
+});
+
+test("kpiBatchTargetIssues marks every offending cell, not just the first", () => {
+  assert.deepEqual(kpiBatchTargetIssues(row({ targetY1: "95", targetY3: "99", targetY5: "80" })), {
+    targetY1: "Year 1 target (95) must not exceed the 5-year target (90)",
+    targetY3: "Year 3 target (99) must not exceed the 5-year target (90)",
+    targetY5: "Year 5 target must equal the 5-Year Target (90)",
+  });
+  assert.deepEqual(kpiBatchTargetIssues(row()), {});
+  // Without a usable 5-year target only it is flagged; years can't be compared.
+  assert.deepEqual(kpiBatchTargetIssues(row({ fiveYearTarget: "x", targetY1: "500" })), {
+    fiveYearTarget: "5-Year Target must be a number",
+  });
+});
+
+test("typing the 5-year target or Y5 fills the other", () => {
+  const base = emptyKpiBatchRow({ name: "X", kpiType: "strategic" });
+  const a = setKpiBatchTarget(base, "fiveYearTarget", "50");
+  assert.deepEqual([a.fiveYearTarget, a.targetY5], ["50", "50"]);
+  const b = setKpiBatchTarget(a, "targetY5", "60");
+  assert.deepEqual([b.fiveYearTarget, b.targetY5], ["60", "60"]);
+  // Clearing one clears both; other years are untouched.
+  const c = setKpiBatchTarget({ ...b, targetY2: "7" }, "fiveYearTarget", "");
+  assert.deepEqual([c.fiveYearTarget, c.targetY5, c.targetY2], ["", "", "7"]);
+  const d = setKpiBatchTarget(b, "targetY3", "5");
+  assert.deepEqual([d.fiveYearTarget, d.targetY3, d.targetY5], ["60", "5", "60"]);
+  // It does not mutate its input.
+  assert.equal(base.fiveYearTarget, "");
 });
 
 test("toKpiCreateInput writes the 5-year target and only the filled years", () => {
@@ -452,8 +517,9 @@ test("toKpiCreateInput writes the 5-year target and only the filled years", () =
   assert.deepEqual(input.annualTargets, [
     { yearNo: 1, targetValue: 70 },
     { yearNo: 3, targetValue: 180 },
+    { yearNo: 5, targetValue: 90 },
   ]);
-  const blank = toKpiCreateInput(row(), LOOKUPS);
+  const blank = toKpiCreateInput(row({ fiveYearTarget: "", targetY5: "" }), LOOKUPS);
   assert.equal(blank.fiveYearTarget, null);
   assert.deepEqual(blank.annualTargets, []);
 });
@@ -485,7 +551,8 @@ test("target headers carry the B.E. year, and either form imports", () => {
 
   const template = buildKpiTemplateCsv(LOOKUPS, "Set", 2565);
   assert.ok(template.includes("Target Y1 (2565),Target Y2 (2566),Target Y3 (2567),Target Y4 (2568),Target Y5 (2569)"));
-  assert.ok(template.includes("each year's target must not exceed the 5-Year Target"));
+  assert.ok(template.includes("5-Year Target — required"));
+  assert.ok(template.includes("Target Y5 must equal the 5-Year Target"));
   const [filled] = readKpiTemplateCsv(
     template + "Grad rate,Strategic,,,,,,,90,70,,,,90\n",
     LOOKUPS,
@@ -512,4 +579,54 @@ test("bulk and single create store the annual targets in the same transaction", 
   }
   const single = readFileSync(new URL("../app/api/library-kpis/route.ts", import.meta.url), "utf8");
   assert.match(single, /validateAnnualTargets\(fiveYearTarget, annualTargets\)/);
+});
+
+// ── Unit and number-only targets ────────────────────────────────────────────
+
+test("the unit defaults to Item and must be an admin unit", () => {
+  assert.equal(toKpiCreateInput(row()).unit, "Item");
+  assert.equal(toKpiCreateInput(row({ unit: "Percent" })).unit, "Percent");
+  assert.equal(kpiBatchRowError(row({ unit: "percent" }), LOOKUPS), null);
+  assert.equal(kpiBatchRowError(row({ unit: "Furlongs" }), LOOKUPS), 'Unknown unit "Furlongs"');
+  // Without a unit list (an older caller), the unit is not checked.
+  const { units, ...noUnits } = LOOKUPS;
+  assert.ok(units.length > 0);
+  assert.equal(kpiBatchRowError(row({ unit: "Furlongs" }), noUnits), null);
+});
+
+test("Unit is the last pasted / CSV column, matched case-insensitively", () => {
+  assert.equal(KPI_BATCH_COLUMNS.at(-1).key, "unit");
+  const cells = ["Rate", "Strategic", "", "", "", "", "", "", "90", "", "", "", "", "90", "percent"];
+  assert.equal(kpiBatchRowFromCells(cells, LOOKUPS).unit, "Percent");
+  // A row from before Unit existed still lines up, with no unit.
+  assert.equal(kpiBatchRowFromCells(cells.slice(0, 14), LOOKUPS).unit, "");
+  // Description stays a paste / CSV column even though the grids hide it.
+  assert.ok(KPI_BATCH_COLUMNS.some((c) => c.key === "description"));
+  const csv = "Name,Type,Description,5-Year Target,Target Y5,Unit\nRate,Strategic,Kept,\"1,250\",\"1,250\",Ratio\n";
+  const [read] = readKpiTemplateCsv(csv, LOOKUPS);
+  assert.deepEqual(
+    [read.description, read.unit, read.fiveYearTarget, read.targetY5],
+    ["Kept", "Ratio", "1250", "1250"],
+  );
+});
+
+test("a target cell keeps digits and one decimal point only", () => {
+  assert.equal(sanitizeKpiTargetInput("1,250.5"), "1250.5");
+  assert.equal(sanitizeKpiTargetInput("abc12x"), "12");
+  assert.equal(sanitizeKpiTargetInput("-5"), "5");
+  assert.equal(sanitizeKpiTargetInput("1.2.3"), "1.23");
+  assert.equal(sanitizeKpiTargetInput(" 7 "), "7");
+  assert.equal(sanitizeKpiTargetInput(""), "");
+});
+
+test("a target shows thousands with commas when not being edited", () => {
+  assert.equal(formatKpiTargetDisplay("1250000"), "1,250,000");
+  assert.equal(formatKpiTargetDisplay("1250.5"), "1,250.5");
+  assert.equal(formatKpiTargetDisplay("999"), "999");
+  assert.equal(formatKpiTargetDisplay("0.25"), "0.25");
+  assert.equal(formatKpiTargetDisplay("12."), "12.");
+  assert.equal(formatKpiTargetDisplay(""), "");
+  assert.equal(formatKpiTargetDisplay("abc"), "abc");
+  // What the cell shows parses back to the same number.
+  assert.equal(parseKpiTarget(formatKpiTargetDisplay("1250000")), 1250000);
 });

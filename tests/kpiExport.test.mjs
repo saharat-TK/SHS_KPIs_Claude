@@ -149,6 +149,8 @@ test("an export re-imports through the template reader", () => {
       targetY3: "",
       targetY4: "",
       targetY5: "90",
+      // Unit is a template column too.
+      unit: "Percent",
     },
     {
       name: "Research grants",
@@ -166,6 +168,8 @@ test("an export re-imports through the template reader", () => {
       targetY3: "",
       targetY4: "",
       targetY5: "90",
+      // Unit is a template column too.
+      unit: "Percent",
     },
   ]);
 });

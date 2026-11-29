@@ -60,10 +60,18 @@ export function Th({
           "inline-flex gap-xs",
           wrap ? "max-w-full items-start" : "items-center",
           align === "right" && "justify-end",
+          align === "center" && "justify-center",
         )}
       >
         {wrap ? (
-          <span className="line-clamp-2 min-w-0 break-words leading-tight">{children}</span>
+          <span
+            className={cn(
+              "line-clamp-2 min-w-0 break-words leading-tight",
+              align === "center" && "text-center",
+            )}
+          >
+            {children}
+          </span>
         ) : (
           children
         )}

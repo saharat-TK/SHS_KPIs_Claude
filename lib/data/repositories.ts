@@ -550,6 +550,19 @@ export const libraryKpisRepo = {
       }),
       "Failed to create KPI",
     ),
+  /** Batch Edit's save: only the changed rows, each with its KPI id. */
+  bulkUpdate: async (
+    setId: number,
+    rows: (KpiBatchRow & { id: number })[],
+  ): Promise<{ updated: number }> =>
+    jsonOrThrow(
+      await fetch("/api/library-kpis/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setId, rows }),
+      }),
+      "Failed to update KPIs",
+    ),
   bulkCreate: async (setId: number, rows: KpiBatchRow[]): Promise<{ inserted: number }> =>
     jsonOrThrow(
       await fetch("/api/library-kpis/bulk", {

@@ -61,12 +61,11 @@ const COLLECTION_LABELS: Record<string, string> = {
 
 const YEARS = [1, 2, 3, 4, 5] as const;
 
-/** The read-only detail headers after the template columns. The targets are
- *  template columns (they re-import), so they are not repeated here. */
+/** The read-only detail headers after the template columns. The targets and
+ *  the unit are template columns (they re-import), so they are not repeated. */
 export function kpiExportDetailHeaders(): string[] {
   return [
     "Weight (%)",
-    "Unit",
     "Calculation",
     "Green Threshold",
     "Amber Threshold",
@@ -111,8 +110,8 @@ export function buildKpiExportCsv(
       k.edpexIndicatorCode ?? "",
       num(k.fiveYearTarget),
       ...YEARS.map(target),
-      num(k.weight),
       k.unit ?? "",
+      num(k.weight),
       CALCULATION_LABELS[k.calculationType] ?? k.calculationType,
       num(k.thresholdGreen),
       num(k.thresholdAmber),

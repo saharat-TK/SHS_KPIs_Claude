@@ -13,6 +13,7 @@ export function Modal({
   footer,
   size = "md",
   fitViewport = false,
+  fillHeight = false,
   gutter = "default",
 }: {
   open: boolean;
@@ -26,6 +27,10 @@ export function Modal({
    *  body scrolls instead. Opt-in, because a scrolling body clips dropdowns that
    *  are not portaled (Combobox) — only use it where none sit in the body. */
   fitViewport?: boolean;
+  /** Always as tall as the screen (implies fitViewport). The body is a flex
+   *  column, so a child with `flex-1 min-h-0` — a data grid — takes whatever
+   *  height the header and footer leave. Same Combobox caveat as fitViewport. */
+  fillHeight?: boolean;
   /** Left/right padding of the header, body and footer: 14px by default,
    *  28px for "roomy" — for a form that wants more air at the edges. */
   gutter?: "default" | "roomy";
@@ -40,6 +45,7 @@ export function Modal({
   if (!open) return null;
 
   const px = gutter === "roomy" ? "px-xxl" : "px-lg";
+  const fit = fitViewport || fillHeight;
 
   return (
     <div
@@ -53,12 +59,13 @@ export function Modal({
         className={cn(
           "bg-surface-lowest rounded-lg border border-hairline shadow-chrome w-full my-auto",
           // The overlay pads 14px (28px from sm) on each side; stay inside it.
-          fitViewport &&
-            "flex max-h-[calc(100dvh-28px)] flex-col sm:max-h-[calc(100dvh-56px)]",
+          fit && "flex max-h-[calc(100dvh-28px)] flex-col sm:max-h-[calc(100dvh-56px)]",
+          fillHeight && "h-[calc(100dvh-28px)] sm:h-[calc(100dvh-56px)]",
           // The data-entry batch modes: Multiple rows' former 1120px plus 10%.
           // Nearly the whole window — the overlay's padding keeps it off the
-          // edges — for a wide data-entry grid (Batch Add KPIs).
-          size === "full" && "max-w-[1600px]",
+          // edges — for a wide data-entry grid (Batch Add / Batch Edit KPIs),
+          // up to 1920px so their 14 columns fit on a large monitor.
+          size === "full" && "max-w-[1920px]",
           size === "batch" && "max-w-[1232px]",
           size === "xl" && "max-w-[1120px]",
           size === "lg" && "max-w-[860px]",
@@ -80,7 +87,14 @@ export function Modal({
             <Icon name="close" size={20} />
           </button>
         </div>
-        <div className={cn("py-md", px, fitViewport && "min-h-0 overflow-y-auto")}>
+        <div
+          className={cn(
+            "py-md",
+            px,
+            fit && "min-h-0 overflow-y-auto",
+            fillHeight && "flex flex-1 flex-col",
+          )}
+        >
           {children}
         </div>
         {footer && (

@@ -54,6 +54,7 @@ import { categoriesForKpiType, parseKpiTarget } from "@/lib/kpi/kpiBatch";
 import { validateAnnualTargets } from "@/lib/kpi/targets";
 import { ManageCategoriesModal } from "./ManageCategoriesModal";
 import { BatchAddKpisModal } from "./BatchAddKpisModal";
+import { BatchEditKpisModal } from "./BatchEditKpisModal";
 import { KpiDetailDrawer } from "./kpis/[kpiId]/KpiDetail";
 import { DraftBadge } from "../DraftBadge";
 import { downloadCsv } from "@/lib/csv";
@@ -108,6 +109,7 @@ function SetDetail() {
   // the performance record page opens its KPIs.
   const [selectedKpiId, setSelectedKpiId] = useState<number | null>(null);
   const [showBatch, setShowBatch] = useState(false);
+  const [showBatchEdit, setShowBatchEdit] = useState(false);
   const [showManageCats, setShowManageCats] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -296,6 +298,15 @@ function SetDetail() {
               onClick={() => setShowBatch(true)}
             >
               Batch Add
+            </Button>
+            <Button
+              variant="outline"
+              icon="edit_note"
+              disabled={kpis.length === 0}
+              title={kpis.length === 0 ? "This set has no KPIs yet" : undefined}
+              onClick={() => setShowBatchEdit(true)}
+            >
+              Batch Edit
             </Button>
             <Button
               variant="ghost"
@@ -508,6 +519,16 @@ function SetDetail() {
         startYear={set?.startYear}
         importFile={importFile}
         onImportConsumed={() => setImportFile(null)}
+      />
+
+      <BatchEditKpisModal
+        open={showBatchEdit}
+        onClose={() => setShowBatchEdit(false)}
+        setId={setId}
+        kpiTypes={kpiTypeOptions}
+        categories={categories}
+        committees={committees}
+        startYear={set?.startYear}
       />
 
       <KpiDetailDrawer
