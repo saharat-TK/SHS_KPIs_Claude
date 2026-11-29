@@ -59,6 +59,7 @@ import { personsForCommittee } from "@/lib/kpi/committee";
 import { useT, type TFunction } from "@/lib/i18n/useT";
 import type { TranslationKey } from "@/lib/i18n/dictionaries";
 import { MetricEditor } from "./MetricEditor";
+import { NumberTargetInput } from "../../TargetInput";
 import { DraftBadge } from "../../../DraftBadge";
 import { EdpexSelects } from "../../../../EdpexSelects";
 
@@ -286,8 +287,8 @@ export function KpiDetailBody({
     cap != null && overCapYear?.targetValue != null
       ? t("kpiDetail.capError", {
           year: overCapYear.yearNo,
-          value: overCapYear.targetValue.toFixed(2),
-          cap: cap.toFixed(2),
+          value: formatNumber(overCapYear.targetValue, 2),
+          cap: formatNumber(cap, 2),
         })
       : null;
 
@@ -673,29 +674,20 @@ export function KpiDetailBody({
                       <UnitSelect value={draft.unit} onChange={setUnit} />
                     </Field>
                     <Field label={t("kpiDetail.fiveYearTargetCap")}>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={draft.fiveYearTarget ?? ""}
-                        onChange={(e) =>
-                          set(
-                            "fiveYearTarget",
-                            e.target.value === "" ? null : Number(e.target.value),
-                          )
-                        }
+                      <NumberTargetInput
+                        value={draft.fiveYearTarget}
+                        onChange={(v) => set("fiveYearTarget", v)}
                       />
                     </Field>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-md">
                     {years.map((v, i) => (
                       <Field key={i} label={t("kpiDetail.year", { n: i + 1 })}>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={v ?? ""}
-                          onChange={(e) => {
+                        <NumberTargetInput
+                          value={v}
+                          onChange={(value) => {
                             const next = [...years];
-                            next[i] = e.target.value === "" ? null : Number(e.target.value);
+                            next[i] = value;
                             setYears(next);
                           }}
                         />
@@ -705,7 +697,7 @@ export function KpiDetailBody({
                   <div className="flex items-center justify-between text-caption-sm">
                     <span className="text-mute">
                       {t("kpiDetail.capCaption", {
-                        cap: cap != null ? ` (${cap.toFixed(2)})` : "",
+                        cap: cap != null ? ` (${formatNumber(cap, 2)})` : "",
                       })}
                     </span>
                     {capError && <span className="text-error">{capError}</span>}
