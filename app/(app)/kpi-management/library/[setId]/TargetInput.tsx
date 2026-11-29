@@ -38,3 +38,38 @@ export function TargetInput({
     />
   );
 }
+
+/** A target field that holds a number (the KPI drawer and the sub-KPI editor).
+ *  Same rules as TargetInput: numbers only, thousands with commas when not
+ *  being edited. While focused it keeps its own text, so "12." or "0." can be
+ *  typed without being cut short. */
+export function NumberTargetInput({
+  value,
+  onChange,
+  disabled,
+  "aria-label": ariaLabel,
+}: {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  disabled?: boolean;
+  "aria-label"?: string;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const stored = value == null ? "" : String(value);
+  return (
+    <Input
+      aria-label={ariaLabel}
+      inputMode="decimal"
+      autoComplete="off"
+      disabled={disabled}
+      value={text ?? formatKpiTargetDisplay(stored)}
+      onFocus={() => setText(stored)}
+      onBlur={() => setText(null)}
+      onChange={(e) => {
+        const next = sanitizeKpiTargetInput(e.target.value);
+        setText(next);
+        onChange(next === "" || next === "." ? null : Number(next));
+      }}
+    />
+  );
+}

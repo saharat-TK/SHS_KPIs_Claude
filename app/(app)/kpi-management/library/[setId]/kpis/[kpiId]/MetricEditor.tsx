@@ -46,6 +46,8 @@ import {
   type BatchEntry,
   type ExistingMetric,
 } from "@/lib/kpi/metricBatch";
+import { formatNumber } from "@/lib/utils";
+import { NumberTargetInput } from "../../TargetInput";
 
 function toYearSlots(targets: AnnualTarget[] | undefined): (number | null)[] {
   const slots: (number | null)[] = [null, null, null, null, null];
@@ -214,7 +216,7 @@ export function MetricEditor({
                     <Td align="center">{m.weight}%</Td>
                     <Td align="center">{m.unit ?? "—"}</Td>
                     <Td align="right">
-                      {m.fiveYearTarget != null ? m.fiveYearTarget.toFixed(2) : "—"}
+                      {m.fiveYearTarget != null ? formatNumber(m.fiveYearTarget, 2) : "—"}
                     </Td>
                     <Td align="right">
                       <div className="flex items-center justify-end gap-xs">
@@ -503,7 +505,7 @@ function MetricModal({
           .find(({ targetValue }) => targetValue != null && targetValue > fiveYearTarget);
   const capError =
     fiveYearTarget != null && overCapYear?.targetValue != null
-      ? `Year ${overCapYear.yearNo} target (${overCapYear.targetValue.toFixed(2)}) must not exceed the 5-year target (${fiveYearTarget.toFixed(2)}).`
+      ? `Year ${overCapYear.yearNo} target (${formatNumber(overCapYear.targetValue, 2)}) must not exceed the 5-year target (${formatNumber(fiveYearTarget, 2)}).`
       : null;
 
   const submitting = create.isPending || update.isPending || saveTargets.isPending;
@@ -686,27 +688,21 @@ function MetricModal({
         />
 
         <Field label="5-Year Target (cap)">
-          <Input
-            type="number"
-            step="0.01"
-            value={fiveYearTarget ?? ""}
+          <NumberTargetInput
+            value={fiveYearTarget}
             disabled={targetInputsDisabled}
-            onChange={(e) =>
-              setFiveYearTarget(e.target.value === "" ? null : Number(e.target.value))
-            }
+            onChange={setFiveYearTarget}
           />
         </Field>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-md">
           {years.map((v, i) => (
             <Field key={i} label={`Year ${i + 1}`}>
-              <Input
-                type="number"
-                step="0.01"
-                value={v ?? ""}
+              <NumberTargetInput
+                value={v}
                 disabled={targetInputsDisabled}
-                onChange={(e) => {
+                onChange={(value) => {
                   const next = [...years];
-                  next[i] = e.target.value === "" ? null : Number(e.target.value);
+                  next[i] = value;
                   setYears(next);
                 }}
               />
@@ -716,7 +712,7 @@ function MetricModal({
         <div className="flex items-center justify-between text-caption-sm">
           <span className="text-mute">
             Each year target must not exceed the 5-year target
-            {fiveYearTarget != null && <> ({fiveYearTarget.toFixed(2)})</>}.
+            {fiveYearTarget != null && <> ({formatNumber(fiveYearTarget, 2)})</>}.
           </span>
           {capError && <span className="text-error">{capError}</span>}
         </div>
