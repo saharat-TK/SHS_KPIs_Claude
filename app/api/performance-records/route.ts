@@ -3,6 +3,7 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { copySetIntoRecord } from "@/lib/kpi/performance";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { HAS_RECORDED_PERFORMANCE_SQL, withRecordedFlag } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,8 @@ const SELECT_FIELDS = `
   r.last_synced_at AS lastSyncedAt,
   (SELECT COUNT(*) FROM perf_kpi k WHERE k.record_id = r.id) AS kpiCount,
   (SELECT COUNT(*) FROM performance_record_period p
-     WHERE p.record_id = r.id AND p.is_open = 1) AS openPeriodCount
+     WHERE p.record_id = r.id AND p.is_open = 1) AS openPeriodCount,
+  ${HAS_RECORDED_PERFORMANCE_SQL} AS hasRecordedPerformance
 `;
 
 export async function GET() {
@@ -22,7 +24,7 @@ export async function GET() {
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${SELECT_FIELDS} FROM performance_record r ORDER BY r.start_year DESC, r.id DESC`,
     );
-    return NextResponse.json(rows);
+    return NextResponse.json(rows.map(withRecordedFlag));
   } catch (err) {
     const authError = actorErrorResponse(err);
     if (authError) return authError;
@@ -77,7 +79,7 @@ export async function POST(req: NextRequest) {
         `SELECT ${SELECT_FIELDS} FROM performance_record r WHERE r.id = ?`,
         [recordId],
       );
-      return NextResponse.json(created[0], { status: 201 });
+      return NextResponse.json(withRecordedFlag(created[0]), { status: 201 });
     } catch (err) {
       await conn.rollback();
       throw err;

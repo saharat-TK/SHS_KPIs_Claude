@@ -28,7 +28,13 @@ import {
   useSavePerformancePeriods,
   useStrategicSets,
   useUpdatePerformanceRecord,
+  useDeletePerformanceRecord,
 } from "@/lib/data/hooks";
+import {
+  describeRecordDeletion,
+  recordDeleteBlockReason,
+} from "@/lib/kpi/performanceRecordStatus";
+import { deletionConfirmed } from "@/lib/kpi/setRules";
 import { formatDate } from "@/lib/utils";
 import type {
   PerformancePeriod,
@@ -58,6 +64,8 @@ function Performance() {
   const setsQ = useStrategicSets();
   const activate = useActivatePerformanceRecord();
   const updateRecord = useUpdatePerformanceRecord();
+  const deleteRecord = useDeletePerformanceRecord();
+  const [deleteTarget, setDeleteTarget] = useState<PerformanceRecord | null>(null);
   const [showActivate, setShowActivate] = useState(false);
   const [periodRecord, setPeriodRecord] = useState<PerformanceRecord | null>(null);
   const [statusChange, setStatusChange] = useState<{
@@ -139,6 +147,7 @@ function Performance() {
                         onOpen={() => router.push(`/kpi-management/performance/${r.id}`)}
                         onPeriods={() => setPeriodRecord(r)}
                         onSetStatus={(status) => setStatusChange({ record: r, status })}
+                        onDelete={() => setDeleteTarget(r)}
                       />
                     </Td>
                   </Tr>
@@ -185,6 +194,17 @@ function Performance() {
           }
         />
       )}
+
+      {deleteTarget && (
+        <DeleteRecordConfirmModal
+          record={deleteTarget}
+          submitting={deleteRecord.isPending}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() =>
+            deleteRecord.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })
+          }
+        />
+      )}
     </>
   );
 }
@@ -195,13 +215,16 @@ function RecordActions({
   onOpen,
   onPeriods,
   onSetStatus,
+  onDelete,
 }: {
   record: PerformanceRecord;
   isAdmin: boolean;
   onOpen: () => void;
   onPeriods: () => void;
   onSetStatus: (status: PerformanceStatus) => void;
+  onDelete: () => void;
 }) {
+  const deleteBlock = recordDeleteBlockReason(record);
   return (
     // The panel is portaled, but React still bubbles its clicks through here to
     // the row's own navigate-on-click, so this wrapper has to stop them.
@@ -223,6 +246,15 @@ function RecordActions({
                     disabled: status === record.status,
                     onSelect: () => onSetStatus(status),
                   })),
+                },
+                {
+                  icon: "delete",
+                  label: "Delete record",
+                  separatorBefore: true,
+                  tone: "danger" as const,
+                  disabled: deleteBlock !== null,
+                  title: deleteBlock ?? undefined,
+                  onSelect: onDelete,
                 },
               ]
             : []),
@@ -267,6 +299,61 @@ function StatusConfirmModal({
         Set this record to <span className="font-medium capitalize text-on-surface">{status}</span>?
         {status !== "active" && " Progress entry, syncing, and data-source updates will be paused until it is reactivated."}
       </p>
+    </Modal>
+  );
+}
+
+function DeleteRecordConfirmModal({
+  record,
+  submitting,
+  onClose,
+  onConfirm,
+}: {
+  record: PerformanceRecord;
+  submitting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const confirmed = deletionConfirmed(typed, record.name);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Delete performance record"
+      subtitle={record.name}
+      size="md"
+      footer={
+        <>
+          <Button variant="ghost" disabled={submitting} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            icon="delete"
+            className="disabled:cursor-not-allowed disabled:bg-surface-dim disabled:text-mute disabled:shadow-none"
+            disabled={!confirmed || submitting}
+            onClick={onConfirm}
+          >
+            {submitting ? "Deleting…" : "Delete record"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-lg">
+        <p className="text-body-sm text-mute">
+          {describeRecordDeletion(record.name, record.kpiCount ?? 0)}
+        </p>
+        <Field label="Type the record name to confirm">
+          <Input
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder={record.name}
+            autoFocus
+          />
+        </Field>
+      </div>
     </Modal>
   );
 }
