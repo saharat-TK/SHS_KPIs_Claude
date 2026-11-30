@@ -3,6 +3,7 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket } from "mysql2";
 import { KPI_QUARTER_PROGRESS_FIELDS, PERF_KPI_FIELDS } from "@/lib/kpi/fields";
 import { requireActor, actorErrorResponse } from "@/lib/auth/session";
+import { assertRecordVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -11,11 +12,12 @@ export const dynamic = "force-dynamic";
 // opening each KPI). Batched, mirroring app/api/perf-metrics/route.ts.
 export async function GET(req: NextRequest) {
   try {
-    await requireActor();
+    const actor = await requireActor();
     const recordId = req.nextUrl.searchParams.get("recordId");
     if (!recordId) {
       return NextResponse.json({ error: "recordId is required" }, { status: 400 });
     }
+    await assertRecordVisible(pool, actor, recordId);
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${PERF_KPI_FIELDS},
               (SELECT COUNT(*) FROM perf_metric m WHERE m.perf_kpi_id = k.id) AS metricCount

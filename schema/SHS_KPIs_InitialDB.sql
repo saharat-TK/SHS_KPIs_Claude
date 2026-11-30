@@ -1029,6 +1029,7 @@ CREATE TABLE `performance_record` (
   `start_year` smallint NOT NULL,
   `end_year` smallint GENERATED ALWAYS AS ((`start_year` + 4)) STORED,
   `status` enum('active','inactive','completed') NOT NULL DEFAULT 'active',
+  `is_hidden` tinyint(1) NOT NULL DEFAULT '0',
   `activated_by` varchar(255) DEFAULT NULL,
   `activated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `last_synced_at` timestamp NULL DEFAULT NULL,

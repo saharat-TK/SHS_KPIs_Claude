@@ -652,7 +652,7 @@ export const performanceRecordsRepo = {
     ),
   update: async (
     id: number,
-    patch: { name?: string; status?: PerformanceStatus },
+    patch: { name?: string; status?: PerformanceStatus; isHidden?: boolean },
   ): Promise<PerformanceRecord> =>
     jsonOrThrow(
       await fetch(`/api/performance-records/${id}`, {

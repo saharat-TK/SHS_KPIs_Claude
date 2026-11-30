@@ -3,6 +3,7 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket } from "mysql2";
 import { KPI_QUARTER_PROGRESS_FIELDS, PERF_KPI_FIELDS } from "@/lib/kpi/fields";
 import { requireActor, actorErrorResponse } from "@/lib/auth/session";
+import { assertPerfKpiVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,8 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    await assertPerfKpiVisible(pool, actor, params.id);
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${PERF_KPI_FIELDS}, r.start_year AS startYear
        FROM perf_kpi k JOIN performance_record r ON r.id = k.record_id

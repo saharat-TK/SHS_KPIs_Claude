@@ -18,6 +18,8 @@ export function RecordPicker({ scope }: { scope: DashboardScope }) {
   return (
     <>
       {record && <Badge tone={STATUS_TONE[record.status]}>{record.status}</Badge>}
+      {/* Only admins ever receive hidden records from the API. */}
+      {record?.isHidden && <Badge tone="neutral">Hidden</Badge>}
       {activeRecords.length > 1 && (
         <Select
           aria-label="Performance record"
@@ -27,7 +29,7 @@ export function RecordPicker({ scope }: { scope: DashboardScope }) {
         >
           {activeRecords.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.name}
+              {r.isHidden ? `${r.name} (hidden)` : r.name}
             </option>
           ))}
         </Select>

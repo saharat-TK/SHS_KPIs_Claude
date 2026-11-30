@@ -468,6 +468,10 @@ export interface PerformanceRecord {
   lastSyncedAt: string | null;
   kpiCount?: number;
   openPeriodCount?: number;
+  /** Any quarter progress or approval exists; such records cannot be deleted. */
+  hasRecordedPerformance?: boolean;
+  /** Visible to admins only; the API leaves it out for everyone else. */
+  isHidden: boolean;
 }
 
 export interface PerformancePeriod {

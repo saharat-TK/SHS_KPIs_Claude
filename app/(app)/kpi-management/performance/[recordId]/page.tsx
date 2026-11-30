@@ -407,7 +407,11 @@ function PerformanceRecordDetail() {
       <PageHeader
         title={record ? record.name : "Performance Record"}
         titleAdornment={
-          <ReadOnlyDefinitionsInfo onOpenLibrary={() => router.push("/kpi-management/library")} />
+          <>
+            <ReadOnlyDefinitionsInfo onOpenLibrary={() => router.push("/kpi-management/library")} />
+            {/* Only admins ever receive hidden records from the API. */}
+            {record?.isHidden && <Badge tone="neutral">Hidden</Badge>}
+          </>
         }
         description={
           record
