@@ -151,7 +151,8 @@ function PerformanceRecordDetail() {
   const [selectedKpiType, setSelectedKpiType] = useState<string>("strategic");
   const [committeeFilter, setCommitteeFilter] = useState<string>("all");
   const [committeeQuery, setCommitteeQuery] = useState("");
-  const [sort, setSort] = useState<SortState | null>(null);
+  // Rows start sorted by KPI name; a header click changes it.
+  const [sort, setSort] = useState<SortState | null>({ key: "name", dir: "asc" });
   // Clicking a KPI row opens its full editable detail in a right-side drawer
   // instead of navigating away.
   const [selectedKpiId, setSelectedKpiId] = useState<number | null>(null);
@@ -689,6 +690,7 @@ function PerformanceRecordDetail() {
                     sortable
                     sortDir={sort?.key === "approvalLock" ? sort.dir : null}
                     onSort={() => toggleSort("approvalLock")}
+                    align="center"
                   >
                     Approval Lock
                   </Th>
@@ -750,7 +752,7 @@ function PerformanceRecordDetail() {
                           {k.hasChildren ? "computed" : "direct entry"}
                         </Badge>
                       </Td>
-                      <Td className={SECONDARY_CELL}>
+                      <Td align="center" className={SECONDARY_CELL}>
                         {approvalsLoading ? (
                           <span className="text-caption-sm text-mute">Loading…</span>
                         ) : approvalLock?.lock?.locked ? (
