@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket } from "mysql2";
 import { requireActor, actorErrorResponse } from "@/lib/auth/session";
+import { assertRecordVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,8 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    await assertRecordVisible(pool, actor, params.id);
     const yearNo = Number(req.nextUrl.searchParams.get("yearNo"));
     const quarterNo = Number(req.nextUrl.searchParams.get("quarterNo"));
     if (!(yearNo >= 1 && yearNo <= 5) || !(quarterNo >= 1 && quarterNo <= 4)) {

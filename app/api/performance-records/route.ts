@@ -3,13 +3,18 @@ import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { copySetIntoRecord } from "@/lib/kpi/performance";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
-import { HAS_RECORDED_PERFORMANCE_SQL, withRecordedFlag } from "@/lib/kpi/performanceRecordSql";
+import {
+  HAS_RECORDED_PERFORMANCE_SQL,
+  actorSeesHiddenRecords,
+  withRecordedFlag,
+} from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
 const SELECT_FIELDS = `
   r.id, r.source_set_id AS sourceSetId, r.name,
   r.start_year AS startYear, r.end_year AS endYear, r.status,
+  r.is_hidden AS isHidden,
   r.activated_by AS activatedBy, r.activated_at AS activatedAt,
   r.last_synced_at AS lastSyncedAt,
   (SELECT COUNT(*) FROM perf_kpi k WHERE k.record_id = r.id) AS kpiCount,
@@ -20,9 +25,12 @@ const SELECT_FIELDS = `
 
 export async function GET() {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    // Hidden records are admin-only; everyone else never learns they exist.
+    const where = actorSeesHiddenRecords(actor) ? "" : "WHERE r.is_hidden = 0";
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT ${SELECT_FIELDS} FROM performance_record r ORDER BY r.start_year DESC, r.id DESC`,
+      `SELECT ${SELECT_FIELDS} FROM performance_record r ${where}
+        ORDER BY r.start_year DESC, r.id DESC`,
     );
     return NextResponse.json(rows.map(withRecordedFlag));
   } catch (err) {

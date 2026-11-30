@@ -4,6 +4,7 @@ import type { RowDataPacket } from "mysql2";
 import { LINK_SELECT, LINK_FROM, mapLinkRow } from "@/lib/kpi/dataSourcesServer";
 import type { PerfKpiSource } from "@/lib/types";
 import { requireActor, actorErrorResponse } from "@/lib/auth/session";
+import { assertPerfKpiVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,8 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    await assertPerfKpiVisible(pool, actor, params.id);
     const [kpiRows] = await pool.query<RowDataPacket[]>(
       "SELECT source_kpi_id AS sourceKpiId FROM perf_kpi WHERE id = ?",
       [params.id],

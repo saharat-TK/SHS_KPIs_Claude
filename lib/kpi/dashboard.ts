@@ -39,6 +39,8 @@ export interface DashboardRecord {
   status: PerformanceStatus;
   activatedAt: string;
   openPeriodCount?: number;
+  /** Admin-only record; never chosen as the default. */
+  isHidden?: boolean;
 }
 
 /** The slice of a PerfKpi the dashboard reads. A PerfKpi satisfies this. */
@@ -109,14 +111,15 @@ export interface DashboardSummary {
 export const UNCATEGORISED = "__uncategorised";
 
 /**
- * The record the dashboard opens on. Only `active` records are candidates; one
+ * The record the dashboard opens on. Only `active`, non-hidden records are
+ * candidates (an admin can still pick a hidden one explicitly); one
  * with open recording periods wins (that is where quarters are actually being
  * entered), then the most recently activated, then the highest id.
  */
 export function pickActiveRecord<T extends DashboardRecord>(
   records: T[] | undefined,
 ): T | null {
-  const active = (records ?? []).filter((r) => r.status === "active");
+  const active = (records ?? []).filter((r) => r.status === "active" && !r.isHidden);
   if (active.length === 0) return null;
   return active.slice().sort((a, b) => {
     const aOpen = (a.openPeriodCount ?? 0) > 0 ? 1 : 0;

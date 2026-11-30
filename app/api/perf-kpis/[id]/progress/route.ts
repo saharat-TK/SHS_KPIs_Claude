@@ -7,6 +7,7 @@ import { KPI_QUARTER_PROGRESS_FIELDS } from "@/lib/kpi/fields";
 import { getApprovalState, resolvePosition, resolveSystemRole } from "@/lib/kpi/approvalServer";
 import { approvalLockForState, resolveStageRoles } from "@/lib/kpi/approvalWorkflow";
 import { requirePermission, actorErrorResponse } from "@/lib/auth/session";
+import { assertPerfKpiVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export async function PUT(
 ) {
   try {
     const actor = await requirePermission("record_performance");
+    await assertPerfKpiVisible(pool, actor, params.id);
     const b = await req.json();
     const yearNo = Number(b.yearNo);
     const quarterNo = Number(b.quarterNo);

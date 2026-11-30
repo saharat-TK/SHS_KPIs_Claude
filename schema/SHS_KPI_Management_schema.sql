@@ -277,6 +277,7 @@ CREATE TABLE performance_record (
   start_year     SMALLINT NOT NULL,
   end_year       SMALLINT AS (start_year + 4) STORED,
   status         ENUM('active','inactive','completed') NOT NULL DEFAULT 'active',
+  is_hidden      TINYINT(1) NOT NULL DEFAULT 0,               -- 1 = visible to admins only
   activated_by   VARCHAR(255) NULL,
   activated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_synced_at TIMESTAMP NULL,

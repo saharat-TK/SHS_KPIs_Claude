@@ -827,9 +827,21 @@ export function useActivatePerformanceRecord() {
 export function useUpdatePerformanceRecord() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: number; patch: { name?: string; status?: PerformanceStatus } }) =>
-      performanceRecordsRepo.update(id, patch),
-    meta: { toast: "Record updated" },
+    mutationFn: ({
+      id,
+      patch,
+    }: {
+      id: number;
+      patch: { name?: string; status?: PerformanceStatus; isHidden?: boolean };
+    }) => performanceRecordsRepo.update(id, patch),
+    meta: {
+      toast: (_d, v) => {
+        const hidden = (v as { patch: { isHidden?: boolean } }).patch.isHidden;
+        if (hidden === true) return "Record hidden";
+        if (hidden === false) return "Record shown";
+        return "Record updated";
+      },
+    },
     onSuccess: (_d, { id }) => {
       qc.invalidateQueries({ queryKey: qk.performanceRecords });
       qc.invalidateQueries({ queryKey: qk.performanceRecord(id) });

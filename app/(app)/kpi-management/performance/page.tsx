@@ -124,12 +124,17 @@ function Performance() {
                     key={r.id}
                     onClick={() => router.push(`/kpi-management/performance/${r.id}`)}
                   >
-                    <Td className="font-medium">{r.name}</Td>
+                    <Td className={r.isHidden ? "font-medium text-mute" : "font-medium"}>
+                      {r.name}
+                    </Td>
                     <Td align="center">
                       {r.startYear}–{r.endYear}
                     </Td>
                     <Td align="center">
-                      <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge>
+                      <span className="inline-flex items-center gap-xs">
+                        <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge>
+                        {r.isHidden && <Badge tone="neutral">Hidden</Badge>}
+                      </span>
                     </Td>
                     <Td align="center">{r.kpiCount ?? 0}</Td>
                     <Td align="center">
@@ -148,6 +153,9 @@ function Performance() {
                         onPeriods={() => setPeriodRecord(r)}
                         onSetStatus={(status) => setStatusChange({ record: r, status })}
                         onDelete={() => setDeleteTarget(r)}
+                        onToggleHidden={() =>
+                          updateRecord.mutate({ id: r.id, patch: { isHidden: !r.isHidden } })
+                        }
                       />
                     </Td>
                   </Tr>
@@ -216,6 +224,7 @@ function RecordActions({
   onPeriods,
   onSetStatus,
   onDelete,
+  onToggleHidden,
 }: {
   record: PerformanceRecord;
   isAdmin: boolean;
@@ -223,6 +232,7 @@ function RecordActions({
   onPeriods: () => void;
   onSetStatus: (status: PerformanceStatus) => void;
   onDelete: () => void;
+  onToggleHidden: () => void;
 }) {
   const deleteBlock = recordDeleteBlockReason(record);
   return (
@@ -247,6 +257,14 @@ function RecordActions({
                     onSelect: () => onSetStatus(status),
                   })),
                 },
+                record.isHidden
+                  ? { icon: "visibility", label: "Show record", onSelect: onToggleHidden }
+                  : {
+                      icon: "visibility_off",
+                      label: "Hide record",
+                      title: "Hide from everyone except admins",
+                      onSelect: onToggleHidden,
+                    },
                 {
                   icon: "delete",
                   label: "Delete record",

@@ -3,7 +3,11 @@ import { pool } from "@/lib/db/mysql";
 import type { PerformanceStatus } from "@/lib/types";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { isPerformanceStatus, recordDeleteBlockReason } from "@/lib/kpi/performanceRecordStatus";
-import { HAS_RECORDED_PERFORMANCE_SQL, withRecordedFlag } from "@/lib/kpi/performanceRecordSql";
+import {
+  HAS_RECORDED_PERFORMANCE_SQL,
+  actorSeesHiddenRecords,
+  withRecordedFlag,
+} from "@/lib/kpi/performanceRecordSql";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
 import { deleteRecordContents } from "@/lib/kpi/cascadeDelete";
 
@@ -12,6 +16,7 @@ export const dynamic = "force-dynamic";
 const SELECT_FIELDS = `
   r.id, r.source_set_id AS sourceSetId, r.name,
   r.start_year AS startYear, r.end_year AS endYear, r.status,
+  r.is_hidden AS isHidden,
   r.activated_by AS activatedBy, r.activated_at AS activatedAt,
   r.last_synced_at AS lastSyncedAt,
   (SELECT COUNT(*) FROM perf_kpi k WHERE k.record_id = r.id) AS kpiCount,
@@ -21,6 +26,7 @@ const SELECT_FIELDS = `
 const COLUMN_MAP: Record<string, string> = {
   name: "name",
   status: "status",
+  isHidden: "is_hidden",
 };
 
 export async function GET(
@@ -28,12 +34,13 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
     const [rows] = await pool.query<RowDataPacket[]>(
       `SELECT ${SELECT_FIELDS} FROM performance_record r WHERE r.id = ?`,
       [params.id],
     );
-    if (rows.length === 0) {
+    // A hidden record answers non-admins exactly like a missing one.
+    if (rows.length === 0 || (Number(rows[0].isHidden) === 1 && !actorSeesHiddenRecords(actor))) {
       return NextResponse.json({ error: "Performance record not found" }, { status: 404 });
     }
     return NextResponse.json(withRecordedFlag(rows[0]));
@@ -57,12 +64,15 @@ export async function PATCH(
     if ("status" in body && !isPerformanceStatus(body.status)) {
       return NextResponse.json({ error: "Invalid performance record status" }, { status: 400 });
     }
+    if ("isHidden" in body && typeof body.isHidden !== "boolean") {
+      return NextResponse.json({ error: "isHidden must be true or false" }, { status: 400 });
+    }
     const setClauses: string[] = [];
     const values: unknown[] = [];
     for (const [key, column] of Object.entries(COLUMN_MAP)) {
       if (key in body) {
         setClauses.push(`${column} = ?`);
-        values.push(body[key]);
+        values.push(key === "isHidden" ? (body[key] ? 1 : 0) : body[key]);
       }
     }
     if (setClauses.length === 0) {

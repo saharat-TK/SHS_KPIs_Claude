@@ -10,6 +10,7 @@ import {
 } from "@/lib/kpi/approvalWorkflow";
 import { APPROVAL_SELECT, resolvePosition, resolveSystemRole } from "@/lib/kpi/approvalServer";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { assertPerfKpiVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,8 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    await assertPerfKpiVisible(pool, actor, params.id);
     const yearNo = Number(req.nextUrl.searchParams.get("yearNo"));
     const quarterNo = Number(req.nextUrl.searchParams.get("quarterNo"));
     if (!(yearNo >= 1 && yearNo <= 5) || !(quarterNo >= 1 && quarterNo <= 4)) {
@@ -129,6 +131,7 @@ export async function POST(
 ) {
   try {
     const actor = await requirePermission("record_performance");
+    await assertPerfKpiVisible(pool, actor, params.id);
     const b = await req.json();
     const action = b.action as ApprovalAction;
     const yearNo = Number(b.yearNo);

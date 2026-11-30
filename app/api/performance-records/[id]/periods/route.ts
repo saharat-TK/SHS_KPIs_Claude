@@ -8,6 +8,7 @@ import {
 import { feedRecord } from "@/lib/kpi/dataSourceFeed";
 import { describeOutcome } from "@/lib/kpi/feedOutcome";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { assertRecordVisible } from "@/lib/kpi/performanceRecordSql";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +64,8 @@ export async function GET(
   { params }: { params: { id: string } },
 ) {
   try {
-    await requireActor();
+    const actor = await requireActor();
+    await assertRecordVisible(pool, actor, params.id);
     if (!(await recordExists(params.id))) {
       return NextResponse.json({ error: "Performance record not found" }, { status: 404 });
     }
