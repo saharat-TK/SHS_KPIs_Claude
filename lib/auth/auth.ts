@@ -3,7 +3,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { pool } from "@/lib/db/mysql";
 import type { Role } from "@/lib/types";
 import { authConfig, ALLOWED_DOMAIN } from "./auth.config";
-import { normalizeEmail, isAllowedDomain } from "./allowlist";
+import { normalizeEmail, signInEmail } from "./allowlist";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  NODE-ONLY. This module imports mysql2 and must never be reachable from
@@ -45,11 +45,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * here against the token Google actually returned.
      */
     async signIn({ profile }) {
-      if (profile?.email_verified !== true) return false;
-
-      const email = normalizeEmail(profile.email);
+      const email = signInEmail(profile, ALLOWED_DOMAIN);
       if (!email) return false;
-      if (!isAllowedDomain(email, ALLOWED_DOMAIN)) return false;
 
       return (await activeFacultyByEmail(email)) !== null;
     },

@@ -49,6 +49,7 @@ import {
   actionRequiresComment,
   availableActions,
   resolvePositionFromMemberships,
+  canEditDespiteApprovalLock,
   resolveStageRoles,
 } from "@/lib/kpi/approvalWorkflow";
 import { formatNumber } from "@/lib/utils";
@@ -238,9 +239,8 @@ export function PerfKpiDetailBody({
     .map(toQuarterAction);
   const allowSubmittedLeadEditing =
     selectedApprovalState === "submitted" && stageRoles.includes("lead");
-  const allowForwardedCounselorEditing =
-    selectedApprovalState === "forwarded" && stageRoles.includes("counselor");
-  const allowApprovalLockedEditing = allowSubmittedLeadEditing || allowForwardedCounselorEditing;
+  // Same rule the progress routes enforce, so the form and the server agree.
+  const allowApprovalLockedEditing = canEditDespiteApprovalLock(selectedApprovalState, stageRoles);
   const hideApprovalLockMessage =
     (selectedApprovalState === "forwarded" &&
       directActions.includes("reject") &&

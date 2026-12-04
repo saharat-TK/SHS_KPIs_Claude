@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket } from "mysql2";
-import type { ApprovalState } from "@/lib/types";
 import { recomputeKpiQuarter } from "@/lib/kpi/performance";
 import { METRIC_QUARTER_PROGRESS_FIELDS } from "@/lib/kpi/fields";
 import { getApprovalState, resolvePosition, resolveSystemRole } from "@/lib/kpi/approvalServer";
-import { approvalLockForState, resolveStageRoles } from "@/lib/kpi/approvalWorkflow";
+import {
+  approvalLockForState,
+  canEditDespiteApprovalLock,
+  resolveStageRoles,
+} from "@/lib/kpi/approvalWorkflow";
 import { requirePermission, actorErrorResponse } from "@/lib/auth/session";
 import { assertPerfMetricVisible } from "@/lib/kpi/performanceRecordSql";
 
@@ -74,11 +77,9 @@ export async function PUT(
       const position = await resolvePosition(conn, actorId, metricRows[0].committeeId);
       const isAdmin = (await resolveSystemRole(conn, actorId)) === "admin";
       const stageRoles = resolveStageRoles(position, isAdmin);
-      const canLeadEditSubmitted =
-        approvalState === ("submitted" as ApprovalState) && stageRoles.includes("lead");
-      const canCounselorEditForwarded =
-        approvalState === ("forwarded" as ApprovalState) && stageRoles.includes("counselor");
-      if (approvalLock?.locked && !canLeadEditSubmitted && !canCounselorEditForwarded) {
+      // The lead (while submitted) and counselor (while forwarded) may still
+      // correct the data they are reviewing; see canEditDespiteApprovalLock.
+      if (approvalLock?.locked && !canEditDespiteApprovalLock(approvalState, stageRoles)) {
         await conn.rollback();
         return NextResponse.json(
           { error: approvalLock.label },
@@ -110,7 +111,7 @@ export async function PUT(
            progress_value = VALUES(progress_value),
            is_computed = 0, issue = VALUES(issue), solution = VALUES(solution),
            recorded_by = VALUES(recorded_by), recorded_at = CURRENT_TIMESTAMP`,
-        [params.id, yearNo, quarterNo, value, b.issue.trim(), b.solution.trim(), b.recordedBy ?? null],
+        [params.id, yearNo, quarterNo, value, b.issue.trim(), b.solution.trim(), actor.realFacultyId],
       );
 
       await recomputeKpiQuarter(conn, metricRows[0].perf_kpi_id, yearNo, quarterNo);
