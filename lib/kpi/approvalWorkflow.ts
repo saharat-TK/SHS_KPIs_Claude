@@ -86,6 +86,20 @@ export function approvalLockForState(
   return state ? APPROVAL_LOCK[state] ?? null : null;
 }
 
+/** The reviewer at the current stage may still correct the data they are
+ *  reviewing: a lead while it is `submitted`, a counselor while it is
+ *  `forwarded`. Nobody else gets past the lock, admins included (an admin
+ *  reverses an approval to reopen it). */
+export function canEditDespiteApprovalLock(
+  state: ApprovalState | null | undefined,
+  stages: StageRole[],
+): boolean {
+  return (
+    (state === "submitted" && stages.includes("lead")) ||
+    (state === "forwarded" && stages.includes("counselor"))
+  );
+}
+
 /** The stage a committee position acts as, ignoring any admin rights. */
 export function stageForPosition(
   position: Position | null | undefined,

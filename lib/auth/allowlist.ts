@@ -19,6 +19,29 @@ export function isAllowedDomain(email: string, domain: string): boolean {
   return email.endsWith(`@${domain.trim().toLowerCase()}`);
 }
 
+/** The profile fields the sign-in gate reads from Google's ID token. */
+export interface SignInProfile {
+  email?: unknown;
+  email_verified?: unknown;
+}
+
+/**
+ * The token-only half of the sign-in gate: the normalised address to look up
+ * on the faculty roster, or null to refuse outright. Google must have verified
+ * the address (strictly `true`, not merely truthy), and it must sit on the
+ * allowed domain. The roster lookup itself (an `active` faculty row with that
+ * email) is the third check and lives in auth.ts, which owns the database.
+ */
+export function signInEmail(
+  profile: SignInProfile | null | undefined,
+  domain: string,
+): string | null {
+  if (profile?.email_verified !== true) return null;
+  const email = normalizeEmail(profile.email);
+  if (!email) return null;
+  return isAllowedDomain(email, domain) ? email : null;
+}
+
 /** A faculty row as far as authentication cares about it. */
 export interface ActorRow {
   facultyId: string;
