@@ -542,7 +542,7 @@ function CommitteeRosterModal({
     <Modal
       open
       onClose={onClose}
-      size="xl"
+      size="wide"
       title="Manage Roster"
       subtitle="Assign the Counselor and Committee Lead, and manage committee members and secretaries."
       footer={
@@ -599,19 +599,21 @@ function CommitteeRosterModal({
             selected={selectedForTransfer}
             availableTitle="Available Faculty"
             selectedTitle="Committee Members & Secretaries"
-            // Names need room, the available list doesn't: a 1/3 : 2/3 split
-            // leaves about 290px for a member's name (the longest is 30
-            // characters) beside the 340px role + KPI Focus block.
-            columnsClassName="sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+            // The available list only needs a name (the longest is 30
+            // characters, ~280px with its arrow); the members list takes the
+            // rest. Its rows are a grid: Name and KPI Focus share the leftover
+            // width 3 : 2, Role fits "Secretary" (112px), × is 32px — so no
+            // column is squeezed by a fixed block when the dialog narrows.
+            columnsClassName="sm:grid-cols-[280px_minmax(0,1fr)]"
             listHeightClassName="h-[360px]"
-            extraClassName="w-[340px]"
+            selectedGridClassName="grid-cols-[minmax(0,3fr)_112px_minmax(0,2fr)_32px]"
             selectedColumns={{
               name: "Name",
               extra: (
-                <div className="flex gap-xs">
-                  <span className="w-[130px] shrink-0">Role</span>
+                <>
+                  <span>Role</span>
                   <span>KPI Focus</span>
-                </div>
+                </>
               ),
             }}
             removeLabel="Remove"
@@ -639,13 +641,15 @@ function CommitteeRosterModal({
                     m.facultyId === item.id ? { ...m, ...patch } : m,
                   ),
                 }));
+              // Two grid cells (Role, KPI Focus), no wrapper: each fills its
+              // track through the base w-full.
               return (
-                <div className="flex items-center gap-xs">
+                <>
                   {/* Any number of secretaries: each row picks its own role. */}
                   <Select
                     aria-label={`Role of ${item.label}`}
                     title={member?.position ?? "Committee"}
-                    className="w-[130px] shrink-0"
+                    className="min-w-0"
                     value={member?.position ?? "Committee"}
                     onChange={(e) =>
                       patchMember({ position: e.target.value as MemberRow["position"] })
@@ -659,11 +663,14 @@ function CommitteeRosterModal({
                     </option>
                   </Select>
                   <Input
+                    // An input's built-in width would otherwise hold the grid
+                    // cell open and spill past it on a narrow dialog.
+                    className="min-w-0"
                     value={member?.kpiFocus ?? ""}
                     onChange={(e) => patchMember({ kpiFocus: e.target.value })}
                     placeholder="KPI Focus"
                   />
-                </div>
+                </>
               );
             }}
           />
