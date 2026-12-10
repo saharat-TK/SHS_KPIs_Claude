@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket } from "mysql2";
-import type { ApprovalState } from "@/lib/types";
 import { unitNeedsDivisor, kpiValueFromVariables } from "@/lib/kpi/progress";
 import { KPI_QUARTER_PROGRESS_FIELDS } from "@/lib/kpi/fields";
 import { getApprovalState, resolvePosition, resolveSystemRole } from "@/lib/kpi/approvalServer";
-import { approvalLockForState, resolveStageRoles } from "@/lib/kpi/approvalWorkflow";
+import {
+  approvalLockForState,
+  canEditDespiteApprovalLock,
+  resolveStageRoles,
+} from "@/lib/kpi/approvalWorkflow";
 import { requirePermission, actorErrorResponse } from "@/lib/auth/session";
 import { assertPerfKpiVisible } from "@/lib/kpi/performanceRecordSql";
 
@@ -79,18 +82,18 @@ export async function PUT(
     const position = await resolvePosition(pool, actorId, kpiRows[0].committeeId);
     const isAdmin = (await resolveSystemRole(pool, actorId)) === "admin";
     const stageRoles = resolveStageRoles(position, isAdmin);
-    const canLeadEditSubmitted =
-      approvalState === ("submitted" as ApprovalState) && stageRoles.includes("lead");
-    const canCounselorEditForwarded =
-      approvalState === ("forwarded" as ApprovalState) && stageRoles.includes("counselor");
-    if (approvalLock?.locked && !canLeadEditSubmitted && !canCounselorEditForwarded) {
+    // The lead (while submitted) and counselor (while forwarded) may still
+    // correct the data they are reviewing; see canEditDespiteApprovalLock.
+    if (approvalLock?.locked && !canEditDespiteApprovalLock(approvalState, stageRoles)) {
       return NextResponse.json(
         { error: approvalLock.label },
         { status: 409 },
       );
     }
     const isLeaf = !kpiRows[0].has_children;
-    const recordedBy = (b.recordedBy as string) ?? null;
+    // Who saved this row comes from the session, never the body: the real
+    // signed-in person, even while an admin is using "View as".
+    const recordedBy = actor.realFacultyId;
 
     if (isLeaf) {
       const usesVariables = !!kpiRows[0].variable1Name;
