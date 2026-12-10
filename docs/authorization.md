@@ -107,6 +107,12 @@ returned ◄──────────────── reverse (admin) ─
   Counselor who owns a KPI can still send its quarter up. They gain nothing
   else, and the Counselor's approval stays the independent check. A Lead who
   owns a KPI can therefore submit and forward it themselves.
+- **How many hold each position.** A committee has at most one Counselor and
+  one Committee Lead; the same person can hold both, as the combined
+  "Counselor and Committee Lead" row. It can have any number of Committee
+  members and any number of "Committee and Secretary" members. Every
+  secretary gets the secretary rights on that committee's data sources. In
+  Manage Roster, each member's row has a Member / Secretary picker.
 - **A note is required** for return and reject.
 - **Data lock.** In submitted, forwarded and approved, the quarter's progress is
   read-only. The exceptions are the lead while it is submitted and the counselor
