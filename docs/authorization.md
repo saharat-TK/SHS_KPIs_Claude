@@ -83,6 +83,11 @@ returned ◄──────────────── reverse (admin) ─
 
 - **Admin is added on top of the position.** An admin also gets `reverse`
   (approved → returned), and keeps whatever their position allows.
+- **The KPI's person in charge can always submit it.** `perf_kpi.person_in_charge_id`
+  adds the member stage (submit only) whatever their position, so a Lead or
+  Counselor who owns a KPI can still send its quarter up. They gain nothing
+  else, and the Counselor's approval stays the independent check. A Lead who
+  owns a KPI can therefore submit and forward it themselves.
 - **A note is required** for return and reject.
 - **Data lock.** In submitted, forwarded and approved, the quarter's progress is
   read-only. The exceptions are the lead while it is submitted and the counselor

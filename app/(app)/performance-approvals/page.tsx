@@ -36,6 +36,7 @@ import {
 import { useAuth } from "@/lib/auth/AuthContext";
 import {
   availableActions,
+  isPersonInChargeOf,
   resolvePositionFromMemberships,
   resolveStageRoles,
   actionRequiresComment,
@@ -219,13 +220,18 @@ function ApprovalQueue() {
   // Resolve every stage the acting persona may act as for a KPI's committee.
   // Admin is additive, matching the server: an administrator who also sits on
   // the committee keeps their position's actions and gains reverse.
-  const stageRolesFor = (committeeId: string | null): StageRole[] => {
+  // The KPI's person in charge may also submit it, whatever their position.
+  const stageRolesFor = (row: PerfKpiApproval): StageRole[] => {
     const position = resolvePositionFromMemberships(
       memberships.data,
       user.facultyId,
-      committeeId,
+      row.committeeId,
     );
-    return resolveStageRoles(position, isSystemAdmin);
+    return resolveStageRoles(
+      position,
+      isSystemAdmin,
+      isPersonInChargeOf(row.personInChargeId, user.facultyId),
+    );
   };
 
   const counts = useMemo(() => {
@@ -296,14 +302,14 @@ function ApprovalQueue() {
   // stage role, so no row offers them a transition. Say why, rather than
   // leaving a column of dashes to be read as a bug.
   const readOnlyQueue =
-    rows.length > 0 && rows.every((row) => stageRolesFor(row.committeeId).length === 0);
+    rows.length > 0 && rows.every((row) => stageRolesFor(row).length === 0);
 
   // A plain render helper, not a nested component — a component declared here
   // would be a new type each render and remount its subtree on every keystroke.
   // Routes through the same runAction / setActOn path as the row buttons.
   const panelActions = (row: PerfKpiApproval) => {
     const actions = availableActions(
-      stageRolesFor(row.committeeId),
+      stageRolesFor(row),
       row.state as ApprovalState,
     );
     if (actions.length === 0) {
@@ -535,7 +541,7 @@ function ApprovalQueue() {
               <tbody>
                 {sortedRows.map((row) => {
                   const actions = availableActions(
-                    stageRolesFor(row.committeeId),
+                    stageRolesFor(row),
                     row.state as ApprovalState,
                   );
                   const leftActions = actions.filter((a) => ACTION_VARIANT[a] === "danger");

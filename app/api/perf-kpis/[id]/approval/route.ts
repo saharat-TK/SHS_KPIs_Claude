@@ -6,6 +6,7 @@ import {
   authorizingStage,
   nextState,
   actionRequiresComment,
+  isPersonInChargeOf,
   resolveStageRoles,
 } from "@/lib/kpi/approvalWorkflow";
 import { APPROVAL_SELECT, resolvePosition, resolveSystemRole } from "@/lib/kpi/approvalServer";
@@ -154,7 +155,8 @@ export async function POST(
       await conn.beginTransaction();
 
       const [kpiRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, record_id AS recordId, committee_id AS committeeId
+        `SELECT id, record_id AS recordId, committee_id AS committeeId,
+                person_in_charge_id AS personInChargeId
          FROM perf_kpi WHERE id = ? FOR UPDATE`,
         [params.id],
       );
@@ -166,10 +168,15 @@ export async function POST(
 
       // Resolve the actor's stage role from their committee position and their
       // system role. Both come from the DB keyed by the session's facultyId,
-      // so a caller can neither claim admin nor act as someone else.
+      // so a caller can neither claim admin nor act as someone else. The KPI's
+      // person in charge may also submit it, whatever their position.
       const position = await resolvePosition(conn, actorId, kpi.committeeId);
       const isAdmin = (await resolveSystemRole(conn, actorId)) === "admin";
-      const stageRoles = resolveStageRoles(position, isAdmin);
+      const stageRoles = resolveStageRoles(
+        position,
+        isAdmin,
+        isPersonInChargeOf(kpi.personInChargeId, actorId),
+      );
 
       const [existing] = await conn.query<RowDataPacket[]>(
         `SELECT id, state FROM perf_kpi_approval

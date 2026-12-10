@@ -50,6 +50,7 @@ import {
   availableActions,
   resolvePositionFromMemberships,
   canEditDespiteApprovalLock,
+  isPersonInChargeOf,
   resolveStageRoles,
 } from "@/lib/kpi/approvalWorkflow";
 import { formatNumber } from "@/lib/utils";
@@ -182,8 +183,13 @@ export function PerfKpiDetailBody({
       user.facultyId,
       kpi?.committeeId,
     );
-    return resolveStageRoles(position, isSystemAdmin);
-  }, [kpi?.committeeId, membershipsQ.data, user.facultyId, isSystemAdmin]);
+    // The KPI's person in charge may submit it whatever their position.
+    return resolveStageRoles(
+      position,
+      isSystemAdmin,
+      isPersonInChargeOf(kpi?.personInChargeId, user.facultyId),
+    );
+  }, [kpi?.committeeId, kpi?.personInChargeId, membershipsQ.data, user.facultyId, isSystemAdmin]);
   const directActions = useMemo(
     () =>
       !recordReadOnly && selectedApprovalState
