@@ -66,6 +66,7 @@ const en = {
     searchFaculty: "Search faculty…",
     noMatches: "No matches",
     signOut: "Sign out",
+    signOutFailed: "Couldn't sign out. Please try again.",
   },
   breadcrumb: {
     dashboard: "Dashboard",
@@ -361,6 +362,7 @@ const th: Dictionary = {
     searchFaculty: "ค้นหาบุคลากร…",
     noMatches: "ไม่พบรายการ",
     signOut: "ออกจากระบบ",
+    signOutFailed: "ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง",
   },
   breadcrumb: {
     dashboard: "แดชบอร์ด",
