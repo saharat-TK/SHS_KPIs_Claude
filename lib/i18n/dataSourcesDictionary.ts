@@ -95,6 +95,8 @@ export const dataSourcesEn = {
         "Removes entries, columns and KPI links. The data source itself stays, ready to be set up again.",
       modeAll: "Delete entire data source",
       modeAllHint: "Removes the data source with all of its entries, columns and KPI links.",
+      blockedForeign:
+        "Not available: this data source feeds {count} KPI link(s) of another committee. Delete only its data, or ask an admin.",
       removesData: "{entries} entries",
       removesStructure: "{entries} entries · {columns} columns · {links} KPI links",
       yearLabel: "Year",
@@ -656,6 +658,8 @@ export const dataSourcesTh: Localized<typeof dataSourcesEn> = {
         "ลบรายการข้อมูล คอลัมน์ และการเชื่อมโยง KPI โดยแหล่งข้อมูลยังคงอยู่เพื่อตั้งค่าใหม่ได้",
       modeAll: "ลบแหล่งข้อมูลทั้งหมด",
       modeAllHint: "ลบแหล่งข้อมูลพร้อมรายการข้อมูล คอลัมน์ และการเชื่อมโยง KPI ทั้งหมด",
+      blockedForeign:
+        "ใช้ไม่ได้: แหล่งข้อมูลนี้ส่งค่าให้การเชื่อมโยง KPI ของคณะกรรมการอื่น {count} รายการ ลบได้เฉพาะข้อมูล หรือติดต่อผู้ดูแลระบบ",
       removesData: "{entries} รายการข้อมูล",
       removesStructure: "{entries} รายการข้อมูล · {columns} คอลัมน์ · {links} การเชื่อมโยง KPI",
       yearLabel: "ปี",

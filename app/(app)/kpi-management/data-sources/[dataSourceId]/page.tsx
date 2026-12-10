@@ -34,6 +34,8 @@ import {
 import {
   buildColumnChoices,
   canDeleteDataSource,
+  foreignFeedCount,
+  secretaryCommitteeIds,
   sourceManagerAccess,
   formatCellValue,
   formatEntryPeriod,
@@ -106,20 +108,38 @@ function DataSourceDetail({ id }: { id: number }) {
     source?.name ?? undefined,
   );
 
-  const isAdmin = can("configure_kpis");
-  // Deleting, in any mode: an admin or the source's creator — the same rule
-  // the DELETE route enforces (canDeleteDataSource).
-  const canDelete = !!source && canDeleteDataSource(user.role, user.facultyId, source.createdBy);
-  // Columns and KPI links: admins, plus this source's own committee's Committee
-  // and Secretary — the same rule the columns and links routes enforce. Exact
-  // membership row only, as the routes read it, so no control offers a save
-  // that would be refused.
+  // Columns, KPI links and the source's own details: admins, plus this
+  // source's own committee's Committee and Secretary — the same rule the
+  // routes enforce. Exact membership row only, as the routes read it, so no
+  // control offers a save that would be refused.
   const positionHere =
     membershipsQ.data?.find(
       (m) => m.facultyId === user.facultyId && m.committeeId === source?.committeeId,
     )?.position ?? null;
   const managerAccess = source ? sourceManagerAccess(user.role, positionHere) : null;
   const canManageSource = managerAccess !== null;
+  // Deleting: an admin, the source's creator, or its committee's secretary —
+  // the same rule the DELETE route enforces (canDeleteDataSource).
+  const isCreator = !!source?.createdBy && source.createdBy === user.facultyId;
+  const canDelete =
+    !!source &&
+    canDeleteDataSource(
+      user.role,
+      user.facultyId,
+      source.createdBy,
+      managerAccess === "secretary",
+    );
+  // A secretary acting only as such (not admin, not creator) may not remove
+  // what feeds another committee's KPI; the dialog greys those modes out.
+  const deleteAsSecretaryOnly = managerAccess === "secretary" && !isCreator;
+  // Where the edit form may move this source: anywhere for an admin, else only
+  // between committees where this person is secretary.
+  const editCommittees = useMemo(() => {
+    const all = committeesQ.data ?? [];
+    if (managerAccess !== "secretary") return all;
+    const mine = secretaryCommitteeIds(user.role, membershipsQ.data ?? [], user.facultyId);
+    return all.filter((c) => mine.includes(c.id));
+  }, [committeesQ.data, managerAccess, membershipsQ.data, user.facultyId, user.role]);
   // A secretary may only link KPIs and metrics of their own committees.
   const linkableCommitteeIds =
     managerAccess === "secretary" ? (user.committeeIds ?? []) : undefined;
@@ -198,7 +218,7 @@ function DataSourceDetail({ id }: { id: number }) {
                 >
                   {t("dataSources.detail.backToList")}
                 </Button>
-                {isAdmin && (
+                {canManageSource && (
                   <>
                     <ActionDivider />
                     <Button
@@ -458,7 +478,7 @@ function DataSourceDetail({ id }: { id: number }) {
           <DataSourceModal
             open={editingSource}
             source={source}
-            committees={committeesQ.data ?? []}
+            committees={editCommittees}
             submitting={update.isPending}
             onClose={() => setEditingSource(false)}
             onSubmit={(patch) =>
@@ -477,6 +497,9 @@ function DataSourceDetail({ id }: { id: number }) {
               entries={entries}
               columnCount={columns.length}
               linkCount={links.length}
+              blockedForeignFeeds={
+                deleteAsSecretaryOnly ? foreignFeedCount(links, user.committeeIds ?? []) : 0
+              }
               onDeleted={(mode) => {
                 setDeleting(false);
                 if (mode === "all") router.push("/kpi-management/data-sources");

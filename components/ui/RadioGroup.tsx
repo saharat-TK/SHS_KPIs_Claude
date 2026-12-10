@@ -4,6 +4,8 @@ export interface RadioOption<T extends string> {
   value: T;
   label: string;
   hint?: string;
+  /** Shown but not selectable; say why in `hint`. */
+  disabled?: boolean;
 }
 
 export function RadioGroup<T extends string>({
@@ -40,8 +42,10 @@ export function RadioGroup<T extends string>({
           <label
             key={opt.value}
             className={cn(
-              "flex items-start gap-sm rounded px-md py-sm cursor-pointer transition-colors",
-              selected ? "bg-surface-soft" : "hover:bg-surface-soft"
+              "flex items-start gap-sm rounded px-md py-sm transition-colors",
+              opt.disabled
+                ? "cursor-not-allowed opacity-50"
+                : cn("cursor-pointer", selected ? "bg-surface-soft" : "hover:bg-surface-soft"),
             )}
           >
             <input
@@ -49,7 +53,8 @@ export function RadioGroup<T extends string>({
               name={name}
               value={opt.value}
               checked={selected}
-              onChange={() => onChange(opt.value)}
+              disabled={opt.disabled}
+              onChange={() => !opt.disabled && onChange(opt.value)}
               className="sr-only"
             />
             <span

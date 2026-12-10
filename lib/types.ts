@@ -793,6 +793,9 @@ export interface DataSourceLink {
   metricName?: string;
   setName?: string;
   dataSourceName?: string;
+  /** The committee of the KPI or metric this link targets (a metric's own,
+   *  else its KPI's); null when unassigned. */
+  targetCommitteeId?: string | null;
 }
 
 /** A data source reached from a performance KPI — linked either to the library

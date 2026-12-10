@@ -7,6 +7,7 @@ import { useDeleteDataSource } from "@/lib/data/hooks";
 import { useT } from "@/lib/i18n/useT";
 import {
   DATA_SOURCE_DELETE_PHRASES,
+  secretaryDeleteBlocked,
   type DataSourceDeleteMode,
 } from "@/lib/kpi/dataSources";
 import type { DataSource, DataSourceEntry } from "@/lib/types";
@@ -24,6 +25,7 @@ export function DeleteDataSourceDialog({
   entries,
   columnCount,
   linkCount,
+  blockedForeignFeeds = 0,
   onDeleted,
 }: {
   open: boolean;
@@ -32,6 +34,10 @@ export function DeleteDataSourceDialog({
   entries: DataSourceEntry[];
   columnCount: number;
   linkCount: number;
+  /** For a secretary acting as such: how many links feed another committee's
+   *  KPI. While above 0, "data and columns" and "entire source" are greyed
+   *  out — the route would refuse them (secretaryDeleteBlocked). */
+  blockedForeignFeeds?: number;
   onDeleted: (mode: DataSourceDeleteMode) => void;
 }) {
   const t = useT();
@@ -54,12 +60,20 @@ export function DeleteDataSourceDialog({
   const unlocked = typed.trim().toLowerCase() === phrase.toLowerCase();
   // Nothing to delete in "data only" when there are no entries at all.
   const nothingToDelete = mode === "data" && yearEntries === 0;
-  const canSubmit = unlocked && !nothingToDelete && !remove.isPending;
+  const canSubmit =
+    unlocked &&
+    !nothingToDelete &&
+    !secretaryDeleteBlocked(mode, blockedForeignFeeds) &&
+    !remove.isPending;
 
   const removesStructure = t("dataSources.detail.deleteDialog.removesStructure", {
     entries: entryCount,
     columns: columnCount,
     links: linkCount,
+  });
+  const blocked = (m: DataSourceDeleteMode) => secretaryDeleteBlocked(m, blockedForeignFeeds);
+  const blockedHint = t("dataSources.detail.deleteDialog.blockedForeign", {
+    count: blockedForeignFeeds,
   });
   const options = [
     {
@@ -73,12 +87,18 @@ export function DeleteDataSourceDialog({
     {
       value: "structure" as const,
       label: t("dataSources.detail.deleteDialog.modeStructure"),
-      hint: `${t("dataSources.detail.deleteDialog.modeStructureHint")} (${removesStructure})`,
+      hint: blocked("structure")
+        ? blockedHint
+        : `${t("dataSources.detail.deleteDialog.modeStructureHint")} (${removesStructure})`,
+      disabled: blocked("structure"),
     },
     {
       value: "all" as const,
       label: t("dataSources.detail.deleteDialog.modeAll"),
-      hint: `${t("dataSources.detail.deleteDialog.modeAllHint")} (${removesStructure})`,
+      hint: blocked("all")
+        ? blockedHint
+        : `${t("dataSources.detail.deleteDialog.modeAllHint")} (${removesStructure})`,
+      disabled: blocked("all"),
     },
   ];
 

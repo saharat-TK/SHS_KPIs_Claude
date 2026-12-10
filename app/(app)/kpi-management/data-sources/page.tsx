@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   PageHeader,
@@ -17,7 +17,13 @@ import {
 } from "@/components/ui";
 import { RequirePermission } from "@/components/shell/Guard";
 import { useAuth } from "@/lib/auth/AuthContext";
-import { useCommittees, useCreateDataSource, useDataSources } from "@/lib/data/hooks";
+import {
+  useCommitteeMemberships,
+  useCommittees,
+  useCreateDataSource,
+  useDataSources,
+} from "@/lib/data/hooks";
+import { secretaryCommitteeIds } from "@/lib/kpi/dataSources";
 import { useLocale, useT } from "@/lib/i18n/useT";
 import { formatDateLocalized } from "@/lib/utils";
 import type { Committee, DataSource } from "@/lib/types";
@@ -46,6 +52,21 @@ function DataSources() {
 
   const sources = sourcesQ.data ?? [];
   const isAdmin = can("configure_kpis");
+  // A Committee and Secretary may create sources for the committees where they
+  // hold that position — the same rule POST /api/data-sources enforces.
+  const membershipsQ = useCommitteeMemberships();
+  const secretaryOf = useMemo(
+    () => secretaryCommitteeIds(user?.role, membershipsQ.data ?? [], user?.facultyId),
+    [membershipsQ.data, user?.facultyId, user?.role],
+  );
+  const canCreate = isAdmin || secretaryOf.length > 0;
+  const createCommittees = useMemo(
+    () =>
+      isAdmin
+        ? (committeesQ.data ?? [])
+        : (committeesQ.data ?? []).filter((c) => secretaryOf.includes(c.id)),
+    [committeesQ.data, isAdmin, secretaryOf],
+  );
 
   // A committee member's own sources are what they came here for, so float them
   // to the top rather than making them hunt through every committee's list.
@@ -56,7 +77,7 @@ function DataSources() {
       })
     : sources;
 
-  const newButton = isAdmin ? (
+  const newButton = canCreate ? (
     <Button icon="add" onClick={() => setShowCreate(true)}>
       {t("dataSources.newButton")}
     </Button>
@@ -93,7 +114,7 @@ function DataSources() {
               icon="database"
               title={t("dataSources.emptyTitle")}
               message={
-                isAdmin
+                canCreate
                   ? t("dataSources.emptyAdmin")
                   : t("dataSources.emptyMember")
               }
@@ -149,7 +170,7 @@ function DataSources() {
 
       <DataSourceModal
         open={showCreate}
-        committees={committeesQ.data ?? []}
+        committees={createCommittees}
         submitting={create.isPending}
         onClose={() => setShowCreate(false)}
         onSubmit={(input) =>
