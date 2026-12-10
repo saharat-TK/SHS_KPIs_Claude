@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { ROLE_LABELS } from "@/lib/auth/can";
 import { useCommitteeMemberships, useFacultyRecords } from "@/lib/data/hooks";
-import { signOutAction } from "@/app/(app)/actions";
 import { Icon } from "@/components/ui/Icon";
 import { cn } from "@/lib/utils";
 import { BASE_PATH } from "@/lib/basePath";
@@ -29,6 +28,7 @@ export function UserMenu() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const detail = useMembershipDetail(user.facultyId);
 
@@ -72,6 +72,34 @@ export function UserMenu() {
       router.refresh();
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Not a server action: on the university network the reply to a
+  // server-action POST never reaches the browser (ERR_EMPTY_RESPONSE), the
+  // same failure that broke sign-in. Plain API calls get through.
+  async function signOut() {
+    setBusy(true);
+    setSignOutFailed(false);
+    try {
+      // Drop any impersonation first, so it can't outlive the session.
+      await fetch(`${BASE_PATH}/api/auth/impersonate`, { method: "DELETE" });
+      const csrf = await fetch(`${BASE_PATH}/api/auth/csrf`, { cache: "no-store" });
+      const { csrfToken } = (await csrf.json()) as { csrfToken?: string };
+      if (!csrfToken) throw new Error("No CSRF token");
+      const res = await fetch(`${BASE_PATH}/api/auth/signout`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-Auth-Return-Redirect": "1",
+        },
+        body: new URLSearchParams({ csrfToken, callbackUrl: `${BASE_PATH}/login` }),
+      });
+      if (!res.ok) throw new Error(`Sign-out failed (${res.status})`);
+      window.location.href = `${BASE_PATH}/login`;
+    } catch {
+      setBusy(false);
+      setSignOutFailed(true);
     }
   }
 
@@ -159,9 +187,11 @@ export function UserMenu() {
           )}
 
           <div className="my-xs border-t border-hairline" />
-          <form action={signOutAction}>
+          <div>
             <button
-              type="submit"
+              type="button"
+              disabled={busy}
+              onClick={signOut}
               className="flex w-full items-center gap-sm px-md py-sm text-left text-label-md text-on-surface hover:bg-surface-soft transition-colors"
             >
               <Icon name="logout" size={18} />
@@ -170,7 +200,12 @@ export function UserMenu() {
                 <span className="text-caption-sm text-mute">({realName})</span>
               )}
             </button>
-          </form>
+            {signOutFailed && (
+              <p role="alert" className="px-md pb-xs text-caption-sm text-error">
+                {t("userMenu.signOutFailed")}
+              </p>
+            )}
+          </div>
         </div>
       )}
     </div>
