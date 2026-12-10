@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import {
   computeColumnLayout,
   fallbackColumnLayout,
+  fitColumnLayout,
   type ColumnLayout,
 } from "./columnWidths";
 
@@ -84,7 +85,15 @@ export function EntriesTable({
   const [sort, setSort] = useState<SortState | null>(null);
   const [tooltip, setTooltip] = useState<CellTooltip | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const layout = useColumnLayout(rootRef, columns, entries, canRecord, cellLabels, locale);
+  const measured = useColumnLayout(rootRef, columns, entries, canRecord, cellLabels, locale);
+  // The scroll box's inner width (scrollbar gutter excluded). The table fills
+  // it when the content-fit widths come up short; see fitColumnLayout.
+  const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
+  const boxWidth = useElementWidth(scrollBox);
+  const layout = useMemo(
+    () => (boxWidth ? fitColumnLayout(measured, boxWidth) : measured),
+    [measured, boxWidth],
+  );
 
   // A multiple-input source stores one row per value; regroup them into the
   // entries they came from. Without a multiple column every group is one row.
@@ -175,6 +184,7 @@ export function EntriesTable({
           sticky header's square white band would otherwise stick out past its
           corners. A scroll box clips its children to its own radius. */}
       <div
+        ref={setScrollBox}
         className={cn(
           "overflow-auto rounded-lg scroll-thin [scrollbar-gutter:stable]",
           heightClass,
@@ -613,6 +623,23 @@ function NoteCell({
       <Icon name="sticky_note_2" className="text-[18px]" />
     </span>
   );
+}
+
+/** An element's inner width (clientWidth: padding in, scrollbar out), kept
+ *  current as the window or sidebar resizes. 0 until the element mounts. The
+ *  box is sized by its parent, never by the table inside it, so widening the
+ *  table to this width can't feed back into it. */
+function useElementWidth(el: HTMLElement | null): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const update = () => setWidth(el.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return width;
 }
 
 /** Measures content-fit column widths in the table's real font, and again once

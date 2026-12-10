@@ -153,6 +153,41 @@ export function computeColumnLayout(input: LayoutInput): ColumnLayout {
   return { period, columns: columnWidths, note, createdAt, actions, total };
 }
 
+/** Stretch a content-fit layout to fill `available` px (the scroll box's inner
+ *  width) when it is narrower. The measured widths stay the minimum; the spare
+ *  width goes to the data columns in proportion to their measured width, so a
+ *  title column gains more than a number column, while Period, Note, Created at
+ *  and Actions keep theirs. A layout already wider than the box is returned as
+ *  is and scrolls sideways. Without data columns the spare width is split
+ *  between Period and Created at. */
+export function fitColumnLayout(layout: ColumnLayout, available: number): ColumnLayout {
+  if (!Number.isFinite(available)) return layout;
+  const extra = Math.floor(available) - layout.total;
+  if (extra <= 0) return layout;
+
+  const base = layout.columns.reduce((sum, w) => sum + w, 0);
+  if (base === 0) {
+    const toPeriod = Math.floor(extra / 2);
+    return {
+      ...layout,
+      period: layout.period + toPeriod,
+      createdAt: layout.createdAt + extra - toPeriod,
+      total: layout.total + extra,
+    };
+  }
+
+  // Floor each share, then hand the rounding remainder to the last column so
+  // the widths add up to exactly `available` (no stray horizontal scrollbar).
+  let given = 0;
+  const columns = layout.columns.map((w, i) => {
+    const add =
+      i === layout.columns.length - 1 ? extra - given : Math.floor((extra * w) / base);
+    given += add;
+    return w + add;
+  });
+  return { ...layout, columns, total: layout.total + extra };
+}
+
 /** Placeholder until fonts are known, so the first paint isn't zero-width. */
 export function fallbackColumnLayout(columnCount: number, canRecord: boolean): ColumnLayout {
   const columns = Array.from({ length: columnCount }, () => 112);
