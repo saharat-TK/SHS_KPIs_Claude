@@ -1,9 +1,10 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
-import { auth, signIn } from "@/lib/auth/auth";
+import { auth } from "@/lib/auth/auth";
 import { BASE_PATH } from "@/lib/basePath";
 import { translate, type TranslationKey } from "@/lib/i18n/dictionaries";
 import styles from "./login.module.css";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import shsLogo from "@/public/shs-logo.png";
 
 export const dynamic = "force-dynamic";
@@ -155,24 +156,11 @@ export default async function LoginPage({
               </div>
             )}
 
-            <form
-              className={styles.signInForm}
-              action={async () => {
-                "use server";
-                // signIn throws NEXT_REDIRECT to navigate — never wrap this in
-                // a try/catch that swallows it.
-                await signIn("google", { redirectTo: safeTarget });
-              }}
-            >
-              <button
-                type="submit"
-                className={styles.googleButton}
-                aria-describedby={error ? "sign-in-error" : undefined}
-              >
-                <span aria-hidden="true" className={styles.googleGlyph}>G</span>
-                {t("login.googleButton")}
-              </button>
-            </form>
+            <GoogleSignInButton
+              callbackUrl={safeTarget}
+              label={t("login.googleButton")}
+              describedBy={error ? "sign-in-error" : undefined}
+            />
 
             <p className={styles.accessNote}>
               {t("login.accessNote")}
