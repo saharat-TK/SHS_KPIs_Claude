@@ -49,7 +49,10 @@ export async function PUT(
       `SELECT k.has_children, k.unit, k.variable1_name AS variable1Name,
               k.record_id AS recordId, k.committee_id AS committeeId,
               r.status AS recordStatus,
-              COALESCE(p.is_open, 0) AS isOpen
+              COALESCE(p.is_open, 0) AS isOpen,
+              EXISTS (SELECT 1 FROM data_source_link l
+                       WHERE l.library_kpi_id = k.source_kpi_id
+                         AND l.mappings IS NOT NULL) AS fedDirectly
        FROM perf_kpi k
        JOIN performance_record r ON r.id = k.record_id
        LEFT JOIN performance_record_period p
@@ -90,12 +93,30 @@ export async function PUT(
         { status: 409 },
       );
     }
+    // A KPI a data source feeds is as computed as a rolled-up one: the form
+    // hides its value/variable inputs and sends only Issue/Solution, and the
+    // next feed run would overwrite a typed value anyway. Same test as the
+    // fedBy flag in app/api/perf-kpis/[id] and recomputeKpiQuarter.
+    const isFed = !!Number(kpiRows[0].fedDirectly);
     const isLeaf = !kpiRows[0].has_children;
     // Who saved this row comes from the session, never the body: the real
     // signed-in person, even while an admin is using "View as".
     const recordedBy = actor.realFacultyId;
 
-    if (isLeaf) {
+    if (isFed) {
+      // Keep the feed's value, variables and value_source; only record the
+      // text. A fresh row is a placeholder the next feed run fills in (the
+      // feed's upsert leaves issue/solution alone).
+      await pool.query(
+        `INSERT INTO perf_kpi_quarter_progress
+           (perf_kpi_id, year_no, quarter_no, progress_value, is_computed, value_source,
+            issue, solution, recorded_by, recorded_at)
+         VALUES (?, ?, ?, NULL, 1, 'data_source', ?, ?, ?, CURRENT_TIMESTAMP)
+         ON DUPLICATE KEY UPDATE issue = VALUES(issue), solution = VALUES(solution),
+           recorded_by = VALUES(recorded_by), recorded_at = CURRENT_TIMESTAMP`,
+        [params.id, yearNo, quarterNo, b.issue.trim(), b.solution.trim(), recordedBy],
+      );
+    } else if (isLeaf) {
       const usesVariables = !!kpiRows[0].variable1Name;
       const unit = kpiRows[0].unit as string | null;
       let value: number | null;
