@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { SearchInput } from "./Input";
 import { Icon } from "./Icon";
+import { cn } from "@/lib/utils";
 
 export interface TransferListItem {
   id: string;
@@ -17,6 +18,7 @@ export function TransferList<T extends TransferListItem>({
   renderSelectedExtra,
   availableTitle = "Available",
   selectedTitle = "Selected",
+  extraClassName = "w-[160px]",
 }: {
   available: T[];
   selected: T[];
@@ -25,6 +27,9 @@ export function TransferList<T extends TransferListItem>({
   renderSelectedExtra?: (item: T) => React.ReactNode;
   availableTitle?: string;
   selectedTitle?: string;
+  /** Width of the renderSelectedExtra area. Must be a literal Tailwind class
+   *  so the scanner emits it. */
+  extraClassName?: string;
 }) {
   const [searchAvailable, setSearchAvailable] = useState("");
   const [searchSelected, setSearchSelected] = useState("");
@@ -89,7 +94,7 @@ export function TransferList<T extends TransferListItem>({
                   <span className="truncate">{item.label}</span>
                 </button>
                 {renderSelectedExtra && (
-                  <div className="w-[160px] shrink-0">{renderSelectedExtra(item)}</div>
+                  <div className={cn(extraClassName, "shrink-0")}>{renderSelectedExtra(item)}</div>
                 )}
               </div>
             ))

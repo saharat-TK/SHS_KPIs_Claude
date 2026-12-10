@@ -42,7 +42,8 @@ import { useAuth } from "@/lib/auth/AuthContext";
 import {
   describeCommitteeUsage,
   diffCounselorLeadSlots,
-  diffOneSlot,
+  diffMemberList,
+  type MemberRow,
   type MembershipAction,
   type SlotState,
 } from "@/lib/kpi/committee";
@@ -55,12 +56,13 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type SingletonSlotKey = "counselor" | "committeeLead" | "committeeAndSecretary";
+type SingletonSlotKey = "counselor" | "committeeLead";
 interface RosterState {
   counselor: SlotState;
   committeeLead: SlotState;
-  committeeAndSecretary: SlotState;
-  committeeMembers: { facultyId: string; kpiFocus: string }[];
+  /** Committee members and Committee and Secretary members alike — any
+   *  number of each, told apart by `position`. */
+  committeeMembers: MemberRow[];
 }
 
 /** One state for both flows, discriminated by `"id" in editing` — the same
@@ -72,27 +74,29 @@ const STATUS_OPTIONS: EntityStatus[] = ["active", "inactive", "draft"];
 const SINGLETON_SLOTS: { key: SingletonSlotKey; label: string }[] = [
   { key: "counselor", label: "Counselor" },
   { key: "committeeLead", label: "Committee Lead" },
-  { key: "committeeAndSecretary", label: "Committee and Secretary" },
 ];
 
 function buildRosterState(memberships: CommitteeMembership[]): RosterState {
   const state: RosterState = {
     counselor: null,
     committeeLead: null,
-    committeeAndSecretary: null,
     committeeMembers: [],
   };
   for (const m of memberships) {
     const slot = { facultyId: m.facultyId, kpiFocus: m.kpiFocus };
     if (m.position === "Counselor") state.counselor = slot;
     else if (m.position === "Committee Lead") state.committeeLead = slot;
-    else if (m.position === "Committee and Secretary") state.committeeAndSecretary = slot;
     // A combined row fills both slots with the same person and the same
     // shared KPI Focus text — see diffCounselorLeadSlots for the save side.
     else if (m.position === "Counselor and Committee Lead") {
       state.counselor = slot;
       state.committeeLead = { ...slot };
-    } else state.committeeMembers.push(slot);
+    } else {
+      state.committeeMembers.push({
+        ...slot,
+        position: m.position === "Committee and Secretary" ? "Committee and Secretary" : "Committee",
+      });
+    }
   }
   return state;
 }
@@ -124,25 +128,8 @@ function diffRoster(
       { counselor: draft.counselor, committeeLead: draft.committeeLead },
     ),
   );
-  applyMembershipActions(
-    diffOneSlot(initial.committeeAndSecretary, draft.committeeAndSecretary, "Committee and Secretary"),
-  );
-
-  const oldMembers = new Map(initial.committeeMembers.map((m) => [m.facultyId, m.kpiFocus]));
-  const newMembers = new Map(draft.committeeMembers.map((m) => [m.facultyId, m.kpiFocus]));
-
-  for (const [facultyId, kpiFocus] of newMembers) {
-    if (!oldMembers.has(facultyId)) {
-      actions.push(() => ops.create(facultyId, "Committee", kpiFocus));
-    } else if (oldMembers.get(facultyId) !== kpiFocus) {
-      actions.push(() => ops.update(facultyId, kpiFocus));
-    }
-  }
-  for (const [facultyId] of oldMembers) {
-    if (!newMembers.has(facultyId)) {
-      actions.push(() => ops.remove(facultyId));
-    }
-  }
+  // Members and secretaries: a role change is a PATCH on the same row.
+  applyMembershipActions(diffMemberList(initial.committeeMembers, draft.committeeMembers));
 
   return actions;
 }
@@ -482,7 +469,6 @@ function CommitteeRosterModal({
     [
       draft.counselor?.facultyId,
       draft.committeeLead?.facultyId,
-      draft.committeeAndSecretary?.facultyId,
       ...draft.committeeMembers.map((m) => m.facultyId),
     ].filter((id): id is string => !!id),
   );
@@ -498,15 +484,10 @@ function CommitteeRosterModal({
 
   // Counselor and Committee Lead may be the same person — each one's dropdown
   // additionally allows whoever currently occupies the other of the pair.
-  // Committee and Secretary keeps the plain single-exception exclusion.
   const optionsFor = (key: SingletonSlotKey) => {
     const currentId = draft[key]?.facultyId;
     const alsoAllow =
-      key === "counselor"
-        ? draft.committeeLead?.facultyId
-        : key === "committeeLead"
-          ? draft.counselor?.facultyId
-          : undefined;
+      key === "counselor" ? draft.committeeLead?.facultyId : draft.counselor?.facultyId;
     return faculty.filter(
       (f) => !assignedIds.has(f.id) || f.id === currentId || f.id === alsoAllow,
     );
@@ -515,7 +496,6 @@ function CommitteeRosterModal({
   const missingKpiFocusCount = [
     draft.counselor,
     draft.committeeLead,
-    draft.committeeAndSecretary,
     ...draft.committeeMembers,
   ].filter((slot) => slot && slot.kpiFocus.trim() === "").length;
   const canSave = missingKpiFocusCount === 0;
@@ -562,9 +542,9 @@ function CommitteeRosterModal({
     <Modal
       open
       onClose={onClose}
-      size="lg"
+      size="xl"
       title="Manage Roster"
-      subtitle="Assign single-holder roles and manage general committee members."
+      subtitle="Assign the Counselor and Committee Lead, and manage committee members and secretaries."
       footer={
         <div className="flex w-full items-center justify-between gap-md">
           {!canSave ? (
@@ -613,16 +593,20 @@ function CommitteeRosterModal({
         })}
 
         <div>
-          <p className="text-label-md text-on-surface mb-sm">Committee Members</p>
+          <p className="text-label-md text-on-surface mb-sm">Committee Members &amp; Secretaries</p>
           <TransferList
             available={availableForTransfer}
             selected={selectedForTransfer}
             availableTitle="Available Faculty"
-            selectedTitle="Committee Members"
+            selectedTitle="Committee Members & Secretaries"
+            extraClassName="w-[300px]"
             onMoveToSelected={(item) =>
               setDraft((d) => ({
                 ...d,
-                committeeMembers: [...d.committeeMembers, { facultyId: item.id, kpiFocus: "" }],
+                committeeMembers: [
+                  ...d.committeeMembers,
+                  { facultyId: item.id, kpiFocus: "", position: "Committee" },
+                ],
               }))
             }
             onMoveToAvailable={(item) =>
@@ -633,19 +617,38 @@ function CommitteeRosterModal({
             }
             renderSelectedExtra={(item) => {
               const member = draft.committeeMembers.find((m) => m.facultyId === item.id);
+              const patchMember = (patch: Partial<MemberRow>) =>
+                setDraft((d) => ({
+                  ...d,
+                  committeeMembers: d.committeeMembers.map((m) =>
+                    m.facultyId === item.id ? { ...m, ...patch } : m,
+                  ),
+                }));
               return (
-                <Input
-                  value={member?.kpiFocus ?? ""}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      committeeMembers: d.committeeMembers.map((m) =>
-                        m.facultyId === item.id ? { ...m, kpiFocus: e.target.value } : m,
-                      ),
-                    }))
-                  }
-                  placeholder="KPI Focus"
-                />
+                <div className="flex items-center gap-xs">
+                  {/* Any number of secretaries: each row picks its own role. */}
+                  <Select
+                    aria-label={`Role of ${item.label}`}
+                    title={member?.position ?? "Committee"}
+                    className="w-[118px] shrink-0"
+                    value={member?.position ?? "Committee"}
+                    onChange={(e) =>
+                      patchMember({ position: e.target.value as MemberRow["position"] })
+                    }
+                  >
+                    <option value="Committee" title="Committee">
+                      Member
+                    </option>
+                    <option value="Committee and Secretary" title="Committee and Secretary">
+                      Secretary
+                    </option>
+                  </Select>
+                  <Input
+                    value={member?.kpiFocus ?? ""}
+                    onChange={(e) => patchMember({ kpiFocus: e.target.value })}
+                    placeholder="KPI Focus"
+                  />
+                </div>
               );
             }}
           />

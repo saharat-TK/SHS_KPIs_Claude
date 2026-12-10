@@ -4,6 +4,7 @@ import {
   committeeIdFromName,
   describeCommitteeUsage,
   diffCounselorLeadSlots,
+  diffMemberList,
   diffOneSlot,
   mergeKpiFocus,
 } from "../lib/kpi/committee.ts";
@@ -376,4 +377,58 @@ test("still merged, but swapped for an entirely different person", () => {
       { type: "create", facultyId: "fac-C", position: "Counselor and Committee Lead", kpiFocus: "Both" },
     ],
   );
+});
+
+// ── Members list: any number of Committee and Committee and Secretary rows ──
+
+const member = (facultyId, kpiFocus = "Focus", position = "Committee") => ({
+  facultyId,
+  kpiFocus,
+  position,
+});
+const SEC = "Committee and Secretary";
+
+test("diffMemberList: an unchanged list produces nothing", () => {
+  const list = [member("f1"), member("f2", "Focus", SEC)];
+  assert.deepEqual(diffMemberList(list, list.map((m) => ({ ...m }))), []);
+});
+
+test("diffMemberList: new people are created with their own position", () => {
+  assert.deepEqual(diffMemberList([], [member("f1"), member("f2", "Data", SEC)]), [
+    { type: "create", facultyId: "f1", position: "Committee", kpiFocus: "Focus" },
+    { type: "create", facultyId: "f2", position: SEC, kpiFocus: "Data" },
+  ]);
+});
+
+test("diffMemberList: someone dropped from the list is removed", () => {
+  assert.deepEqual(diffMemberList([member("f1"), member("f2", "Focus", SEC)], [member("f1")]), [
+    { type: "remove", facultyId: "f2" },
+  ]);
+});
+
+test("diffMemberList: promoting a member is one update on the same row, not remove + create", () => {
+  assert.deepEqual(diffMemberList([member("f1", "Budget")], [member("f1", "Budget", SEC)]), [
+    { type: "update", facultyId: "f1", position: SEC, kpiFocus: "Budget" },
+  ]);
+});
+
+test("diffMemberList: demoting a secretary is one update on the same row", () => {
+  assert.deepEqual(diffMemberList([member("f1", "Budget", SEC)], [member("f1", "Budget")]), [
+    { type: "update", facultyId: "f1", position: "Committee", kpiFocus: "Budget" },
+  ]);
+});
+
+test("diffMemberList: a focus-only edit patches kpiFocus without a position", () => {
+  assert.deepEqual(diffMemberList([member("f1", "Old", SEC)], [member("f1", "New", SEC)]), [
+    { type: "update", facultyId: "f1", kpiFocus: "New" },
+  ]);
+});
+
+test("diffMemberList: a committee can gain a second and third secretary in one save", () => {
+  const old = [member("f1", "A", SEC), member("f2", "B"), member("f3", "C")];
+  const next = [member("f1", "A", SEC), member("f2", "B", SEC), member("f3", "C", SEC)];
+  assert.deepEqual(diffMemberList(old, next), [
+    { type: "update", facultyId: "f2", position: SEC, kpiFocus: "B" },
+    { type: "update", facultyId: "f3", position: SEC, kpiFocus: "C" },
+  ]);
 });

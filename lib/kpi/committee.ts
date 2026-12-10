@@ -137,6 +137,42 @@ export function diffOneSlot(
   return [];
 }
 
+/** One person in the roster's members list. A committee may have any number
+ *  of both positions; the role picker on each row switches between them. */
+export type MemberRow = {
+  facultyId: string;
+  kpiFocus: string;
+  position: "Committee" | "Committee and Secretary";
+};
+
+/**
+ * Reconciles the members list (Committee and Committee and Secretary rows).
+ * Someone added is created with their position, someone dropped is removed,
+ * and a changed role is a PATCH on the existing row (position + kpiFocus),
+ * never a remove-then-create, so promoting or demoting keeps the row. A
+ * focus-only edit patches kpiFocus alone.
+ */
+export function diffMemberList(old: MemberRow[], next: MemberRow[]): MembershipAction[] {
+  const before = new Map(old.map((m) => [m.facultyId, m]));
+  const after = new Map(next.map((m) => [m.facultyId, m]));
+  const actions: MembershipAction[] = [];
+
+  for (const [facultyId, m] of after) {
+    const was = before.get(facultyId);
+    if (!was) {
+      actions.push({ type: "create", facultyId, position: m.position, kpiFocus: m.kpiFocus });
+    } else if (was.position !== m.position) {
+      actions.push({ type: "update", facultyId, position: m.position, kpiFocus: m.kpiFocus });
+    } else if (was.kpiFocus !== m.kpiFocus) {
+      actions.push({ type: "update", facultyId, kpiFocus: m.kpiFocus });
+    }
+  }
+  for (const facultyId of before.keys()) {
+    if (!after.has(facultyId)) actions.push({ type: "remove", facultyId });
+  }
+  return actions;
+}
+
 /**
  * Reconciles the Counselor + Committee Lead slot pair into the minimal set of
  * create/update/remove actions, respecting committee_memberships' one-row-
