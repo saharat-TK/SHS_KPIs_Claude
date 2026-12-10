@@ -119,7 +119,9 @@ export const LINK_SELECT = `
   l.library_kpi_id AS libraryKpiId, l.library_metric_id AS libraryMetricId,
   l.mappings, l.note,
   k.name AS kpiName, m.name AS metricName, s.name AS setName,
-  d.name AS dataSourceName
+  d.name AS dataSourceName,
+  CASE WHEN l.library_metric_id IS NOT NULL THEN m.committee_id
+       ELSE k.committee_id END AS targetCommitteeId
 `;
 
 /** A link targets a KPI directly, or a metric (whose parent KPI gives the set). */
@@ -143,6 +145,7 @@ export function mapLinkRow(row: RowDataPacket): DataSourceLink {
     metricName: row.metricName ?? undefined,
     setName: row.setName ?? undefined,
     dataSourceName: row.dataSourceName ?? undefined,
+    targetCommitteeId: row.targetCommitteeId ?? null,
   };
 }
 
@@ -327,6 +330,54 @@ export async function checkSourceManagerAccess(
         error:
           "Only an admin or this committee's Committee and Secretary can manage this data source",
       };
+}
+
+/** Whether `actorId` is Committee and Secretary of `committeeId` with the
+ *  committee app role — the secretary half of sourceManagerAccess, for
+ *  checks that are about a committee rather than an existing source
+ *  (creating a source, moving one). Admins answer false: they are let
+ *  through separately. */
+export async function isSecretaryOf(
+  db: Db,
+  actorId: string,
+  actorRole: Role,
+  committeeId: string | null | undefined,
+): Promise<boolean> {
+  if (actorRole !== "committee" || !committeeId) return false;
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT position FROM committee_memberships WHERE faculty_id = ? AND committee_id = ?`,
+    [actorId, committeeId],
+  );
+  return sourceManagerAccess(actorRole, (rows[0]?.position as Position | undefined) ?? null) ===
+    "secretary";
+}
+
+/** KPIs/metrics outside `ownCommitteeIds` that this source actually feeds
+ *  (a link with mappings; evidence-only links feed nothing). An unassigned
+ *  target counts as outside, as in foreignLinksBrokenByColumns. Used to stop a
+ *  secretary deleting what another committee's KPI depends on. */
+export async function foreignFedTargets(
+  db: Db,
+  dataSourceId: number | string,
+  ownCommitteeIds: string[],
+): Promise<string[]> {
+  const [links] = await db.query<RowDataPacket[]>(
+    `SELECT l.mappings,
+            COALESCE(m.name, k.name) AS targetName,
+            CASE WHEN l.library_metric_id IS NOT NULL THEN m.committee_id
+                 ELSE k.committee_id END AS targetCommitteeId
+       FROM data_source_link l
+       LEFT JOIN library_metric m ON m.id = l.library_metric_id
+       LEFT JOIN library_kpi    k ON k.id = COALESCE(l.library_kpi_id, m.kpi_id)
+      WHERE l.data_source_id = ?`,
+    [dataSourceId],
+  );
+  return links.flatMap((row) => {
+    const committeeId = (row.targetCommitteeId as string | null) ?? null;
+    if (committeeId && ownCommitteeIds.includes(committeeId)) return [];
+    if (parseJsonColumn<unknown[]>(row.mappings, []).length === 0) return [];
+    return [String(row.targetName ?? "a linked KPI")];
+  });
 }
 
 /** Links on this source whose mappings no longer validate against its current

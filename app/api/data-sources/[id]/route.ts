@@ -1,10 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
-import { DATA_SOURCE_FROM, DATA_SOURCE_SELECT } from "@/lib/kpi/dataSourcesServer";
-import { canDeleteDataSource, isDataSourceDeleteMode } from "@/lib/kpi/dataSources";
+import {
+  DATA_SOURCE_FROM,
+  DATA_SOURCE_SELECT,
+  checkSourceManagerAccess,
+  foreignFedTargets,
+  isSecretaryOf,
+  loadSourceShape,
+} from "@/lib/kpi/dataSourcesServer";
+import {
+  canDeleteDataSource,
+  isDataSourceDeleteMode,
+  secretaryDeleteBlocked,
+} from "@/lib/kpi/dataSources";
 import { feedFromDataSource } from "@/lib/kpi/dataSourceFeed";
-import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
+import { actorErrorResponse, requireActor } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -40,13 +51,39 @@ export async function GET(
   }
 }
 
+/** Edit a source's details: an admin, or the Committee and Secretary of its
+ *  committee (checkSourceManagerAccess). A secretary may move it to another
+ *  committee only where they are secretary too. */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } },
 ) {
   try {
-    await requirePermission("configure_kpis");
+    const actor = await requireActor();
     const body = await req.json();
+
+    const source = await loadSourceShape(pool, params.id);
+    if (!source) {
+      return NextResponse.json({ error: "Data source not found" }, { status: 404 });
+    }
+    const permit = await checkSourceManagerAccess(pool, source, actor.facultyId, actor.role);
+    if ("error" in permit) {
+      return NextResponse.json({ error: permit.error }, { status: 403 });
+    }
+    if (
+      permit.access === "secretary" &&
+      "committeeId" in body &&
+      body.committeeId !== source.committeeId &&
+      !(await isSecretaryOf(pool, actor.facultyId, actor.role, body.committeeId))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "You can only move this data source to a committee where you are Committee and Secretary",
+        },
+        { status: 403 },
+      );
+    }
 
     // Changing the grain would strand existing entries (a quarterly entry has a
     // quarter an annual source must not have), so only allow it while empty.
@@ -113,7 +150,10 @@ export async function PATCH(
  *  submitted/approved quarters are left alone; see applyLink). Only then are
  *  links, columns and the source removed. One transaction throughout.
  *
- *  Allowed for an admin or the source's creator (canDeleteDataSource). */
+ *  Allowed for an admin, the source's creator, or its committee's Committee
+ *  and Secretary (canDeleteDataSource). A secretary acting as such may not use
+ *  the structure/all modes while the source feeds another committee's KPI
+ *  (secretaryDeleteBlocked). */
 export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string } },
@@ -146,19 +186,46 @@ export async function DELETE(
       await conn.beginTransaction();
 
       const [src] = await conn.query<RowDataPacket[]>(
-        "SELECT id, created_by AS createdBy FROM data_source WHERE id = ? FOR UPDATE",
+        `SELECT id, created_by AS createdBy, committee_id AS committeeId
+           FROM data_source WHERE id = ? FOR UPDATE`,
         [id],
       );
       if (src.length === 0) {
         await conn.rollback();
         return NextResponse.json({ error: "Data source not found" }, { status: 404 });
       }
-      if (!canDeleteDataSource(actor.role, actor.facultyId, src[0].createdBy)) {
+      const createdBy = src[0].createdBy as string | null;
+      const isSecretary = await isSecretaryOf(
+        conn,
+        actor.facultyId,
+        actor.role,
+        src[0].committeeId,
+      );
+      if (!canDeleteDataSource(actor.role, actor.facultyId, createdBy, isSecretary)) {
         await conn.rollback();
         return NextResponse.json(
-          { error: "Only an admin or the person who created this data source can delete it" },
+          {
+            error:
+              "Only an admin, the person who created this data source, or its committee's Committee and Secretary can delete it",
+          },
           { status: 403 },
         );
+      }
+      // Allowed only as the secretary (not admin, not creator): don't let them
+      // remove what feeds another committee's KPI.
+      const onlyAsSecretary = actor.role !== "admin" && createdBy !== actor.facultyId;
+      if (onlyAsSecretary && mode !== "data") {
+        const foreign = await foreignFedTargets(conn, id, actor.committeeIds ?? []);
+        if (secretaryDeleteBlocked(mode, foreign.length)) {
+          await conn.rollback();
+          const names = foreign.map((n) => `"${n}"`).join(", ");
+          return NextResponse.json(
+            {
+              error: `This data source feeds ${names}, which belongs to another committee. Delete only its data, or ask an admin.`,
+            },
+            { status: 409 },
+          );
+        }
       }
 
       if (year != null) {

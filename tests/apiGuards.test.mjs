@@ -62,9 +62,11 @@ test("every handler confirms the caller is an active faculty member", () => {
 // checkSourceManagerAccess lets an admin, or that committee's Committee and
 // Secretary, manage the source's columns and KPI links. denyLinkWrite
 // (app/api/data-source-links/[id]/route.ts) wraps checkSourceManagerAccess for
-// a link's own source.
+// a link's own source. isSecretaryOf lets that same secretary create a source
+// for their committee (POST /api/data-sources), and canDeleteDataSource lets an
+// admin, the creator or the secretary delete one.
 const WRITE_CHECK =
-  /requirePermission\(|checkEntryWriteAccess\(|checkSourceManagerAccess\(|denyLinkWrite\(/;
+  /requirePermission\(|checkEntryWriteAccess\(|checkSourceManagerAccess\(|denyLinkWrite\(|isSecretaryOf\(|canDeleteDataSource\(/;
 
 test("every write checks a can() action, not just sign-in", () => {
   const missing = files.flatMap(({ path, rel }) =>

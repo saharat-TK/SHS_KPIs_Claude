@@ -165,16 +165,64 @@ export function isDataSourceDeleteMode(value: unknown): value is DataSourceDelet
   return DATA_SOURCE_DELETE_MODES.includes(value as DataSourceDeleteMode);
 }
 
-/** Who may delete a data source, in any mode: an admin, or the person who
- *  created it. A source with no recorded creator (made before created_by was
- *  filled in) is admin-only. */
+/** Who may delete a data source: an admin, the person who created it, or the
+ *  Committee and Secretary of its committee (`isSecretaryOfSource`, resolved
+ *  through sourceManagerAccess by the caller). A source with no recorded
+ *  creator is open to admins and its secretary only.
+ *
+ *  This is the gate for every mode. A secretary who is not also the creator
+ *  is further limited by secretaryDeleteBlocked. */
 export function canDeleteDataSource(
   role: Role | null | undefined,
   facultyId: string | null | undefined,
   createdBy: string | null | undefined,
+  isSecretaryOfSource = false,
 ): boolean {
   if (role === "admin") return true;
+  if (isSecretaryOfSource && role === "committee") return true;
   return !!facultyId && !!createdBy && facultyId === createdBy;
+}
+
+/** A secretary may not remove what feeds another committee's KPI: "data and
+ *  columns" and "entire source" are refused while a link with mappings targets
+ *  a committee they don't sit on. "Only data" stays open, as single entry
+ *  deletes already are. The same line the columns route draws
+ *  (foreignLinksBrokenByColumns). Admins and the creator are never blocked. */
+export function secretaryDeleteBlocked(
+  mode: DataSourceDeleteMode,
+  foreignFeedCount: number,
+): boolean {
+  return mode !== "data" && foreignFeedCount > 0;
+}
+
+/** How many of a source's links feed a KPI/metric outside `ownCommitteeIds`
+ *  (links with mappings only; an unassigned target counts as outside). The
+ *  page's mirror of foreignFedTargets, so the dialog can grey out what the
+ *  route would refuse. */
+export function foreignFeedCount(
+  links: { mappings: unknown[]; targetCommitteeId?: string | null }[],
+  ownCommitteeIds: string[],
+): number {
+  return links.filter(
+    (l) =>
+      l.mappings.length > 0 &&
+      !(l.targetCommitteeId && ownCommitteeIds.includes(l.targetCommitteeId)),
+  ).length;
+}
+
+/** Committees on which this person is Committee and Secretary with the
+ *  committee app role: where a secretary may create a data source, and the
+ *  only committees they may move one between. Empty for everyone else
+ *  (admins are not limited by this list). */
+export function secretaryCommitteeIds(
+  role: Role | null | undefined,
+  memberships: { facultyId: string; committeeId: string; position: Position | null }[],
+  facultyId: string | null | undefined,
+): string[] {
+  if (role !== "committee" || !facultyId) return [];
+  return memberships
+    .filter((m) => m.facultyId === facultyId && m.position === SECRETARY_POSITION)
+    .map((m) => m.committeeId);
 }
 
 /** Whether a KPI or metric may be offered as a new link target. `allowed`
