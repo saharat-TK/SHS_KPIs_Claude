@@ -10,6 +10,12 @@ export interface TransferListItem {
   label: string;
 }
 
+/** Two side-by-side lists: pick from Available, manage the Selected ones.
+ *
+ *  Every layout prop is optional and defaults to the plain look (two equal
+ *  halves, 220px lists, click a selected name to send it back). Class props
+ *  must be literal Tailwind classes in the caller's source, so the scanner
+ *  emits them. */
 export function TransferList<T extends TransferListItem>({
   available,
   selected,
@@ -19,6 +25,10 @@ export function TransferList<T extends TransferListItem>({
   availableTitle = "Available",
   selectedTitle = "Selected",
   extraClassName = "w-[160px]",
+  columnsClassName = "sm:grid-cols-2",
+  listHeightClassName = "h-[220px]",
+  selectedColumns,
+  removeLabel,
 }: {
   available: T[];
   selected: T[];
@@ -27,9 +37,19 @@ export function TransferList<T extends TransferListItem>({
   renderSelectedExtra?: (item: T) => React.ReactNode;
   availableTitle?: string;
   selectedTitle?: string;
-  /** Width of the renderSelectedExtra area. Must be a literal Tailwind class
-   *  so the scanner emits it. */
+  /** Width of the renderSelectedExtra area (and its column heading). */
   extraClassName?: string;
+  /** Grid template of the two halves at sm and up, e.g. a 1/3 : 2/3 split. */
+  columnsClassName?: string;
+  /** Height of both scroll boxes. */
+  listHeightClassName?: string;
+  /** Column headings above the selected rows, laid out like the rows so they
+   *  line up: `name` over the names, `extra` over the extra area. */
+  selectedColumns?: { name: string; extra?: React.ReactNode };
+  /** Show an explicit remove (×) button at the end of each selected row,
+   *  labelled `${removeLabel} ${item.label}`; the name becomes plain text.
+   *  Without it, clicking the name sends the item back. */
+  removeLabel?: string;
 }) {
   const [searchAvailable, setSearchAvailable] = useState("");
   const [searchSelected, setSearchSelected] = useState("");
@@ -41,16 +61,24 @@ export function TransferList<T extends TransferListItem>({
     i.label.toLowerCase().includes(searchSelected.trim().toLowerCase()),
   );
 
+  /** Width of the remove column, shared by the button and the heading spacer. */
+  const REMOVE_COL = "w-8 shrink-0";
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-lg">
-      <div className="flex flex-col gap-sm">
+    <div className={cn("grid grid-cols-1 gap-lg", columnsClassName)}>
+      <div className="flex min-w-0 flex-col gap-sm">
         <p className="text-label-md text-on-surface">{availableTitle}</p>
         <SearchInput
           placeholder="Search…"
           value={searchAvailable}
           onChange={(e) => setSearchAvailable(e.target.value)}
         />
-        <div className="h-[220px] overflow-y-auto scroll-thin rounded border border-hairline">
+        <div
+          className={cn(
+            "overflow-y-auto scroll-thin rounded border border-hairline",
+            listHeightClassName,
+          )}
+        >
           {filteredAvailable.length === 0 ? (
             <p className="p-md text-caption-sm text-mute">No one available</p>
           ) : (
@@ -58,6 +86,7 @@ export function TransferList<T extends TransferListItem>({
               <button
                 key={item.id}
                 type="button"
+                title={item.label}
                 onClick={() => onMoveToSelected(item)}
                 className="flex w-full items-center justify-between gap-sm px-md py-sm text-left text-body-sm text-on-surface hover:bg-surface-soft border-b border-hairline last:border-b-0"
               >
@@ -69,14 +98,28 @@ export function TransferList<T extends TransferListItem>({
         </div>
       </div>
 
-      <div className="flex flex-col gap-sm">
+      <div className="flex min-w-0 flex-col gap-sm">
         <p className="text-label-md text-on-surface">{selectedTitle}</p>
         <SearchInput
           placeholder="Search…"
           value={searchSelected}
           onChange={(e) => setSearchSelected(e.target.value)}
         />
-        <div className="h-[220px] overflow-y-auto scroll-thin rounded border border-hairline">
+        <div
+          className={cn(
+            "overflow-y-auto scroll-thin rounded border border-hairline",
+            listHeightClassName,
+          )}
+        >
+          {selectedColumns && filteredSelected.length > 0 && (
+            <div className="sticky top-0 z-10 flex items-center gap-sm border-b border-hairline bg-surface-lowest px-md py-xs text-caption-sm font-medium uppercase tracking-wider text-mute">
+              <span className="min-w-0 flex-1">{selectedColumns.name}</span>
+              {renderSelectedExtra && (
+                <div className={cn(extraClassName, "shrink-0")}>{selectedColumns.extra}</div>
+              )}
+              {removeLabel && <span aria-hidden className={REMOVE_COL} />}
+            </div>
+          )}
           {filteredSelected.length === 0 ? (
             <p className="p-md text-caption-sm text-mute">No one selected</p>
           ) : (
@@ -85,16 +128,39 @@ export function TransferList<T extends TransferListItem>({
                 key={item.id}
                 className="flex items-center gap-sm px-md py-sm border-b border-hairline last:border-b-0"
               >
-                <button
-                  type="button"
-                  onClick={() => onMoveToAvailable(item)}
-                  className="flex items-center gap-sm flex-1 min-w-0 text-left text-body-sm text-on-surface hover:text-error"
-                >
-                  <Icon name="chevron_left" size={18} className="shrink-0 text-mute" />
-                  <span className="truncate">{item.label}</span>
-                </button>
+                {removeLabel ? (
+                  <span
+                    title={item.label}
+                    className="min-w-0 flex-1 truncate text-body-sm text-on-surface"
+                  >
+                    {item.label}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onMoveToAvailable(item)}
+                    className="flex items-center gap-sm flex-1 min-w-0 text-left text-body-sm text-on-surface hover:text-error"
+                  >
+                    <Icon name="chevron_left" size={18} className="shrink-0 text-mute" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                )}
                 {renderSelectedExtra && (
                   <div className={cn(extraClassName, "shrink-0")}>{renderSelectedExtra(item)}</div>
+                )}
+                {removeLabel && (
+                  <button
+                    type="button"
+                    aria-label={`${removeLabel} ${item.label}`}
+                    title={`${removeLabel} ${item.label}`}
+                    onClick={() => onMoveToAvailable(item)}
+                    className={cn(
+                      REMOVE_COL,
+                      "grid h-8 place-items-center rounded-md text-mute transition-colors hover:bg-surface-soft hover:text-error",
+                    )}
+                  >
+                    <Icon name="close" size={18} />
+                  </button>
                 )}
               </div>
             ))

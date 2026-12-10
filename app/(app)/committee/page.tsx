@@ -599,7 +599,22 @@ function CommitteeRosterModal({
             selected={selectedForTransfer}
             availableTitle="Available Faculty"
             selectedTitle="Committee Members & Secretaries"
-            extraClassName="w-[300px]"
+            // Names need room, the available list doesn't: a 1/3 : 2/3 split
+            // leaves about 290px for a member's name (the longest is 30
+            // characters) beside the 340px role + KPI Focus block.
+            columnsClassName="sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+            listHeightClassName="h-[360px]"
+            extraClassName="w-[340px]"
+            selectedColumns={{
+              name: "Name",
+              extra: (
+                <div className="flex gap-xs">
+                  <span className="w-[130px] shrink-0">Role</span>
+                  <span>KPI Focus</span>
+                </div>
+              ),
+            }}
+            removeLabel="Remove"
             onMoveToSelected={(item) =>
               setDraft((d) => ({
                 ...d,
@@ -630,7 +645,7 @@ function CommitteeRosterModal({
                   <Select
                     aria-label={`Role of ${item.label}`}
                     title={member?.position ?? "Committee"}
-                    className="w-[118px] shrink-0"
+                    className="w-[130px] shrink-0"
                     value={member?.position ?? "Committee"}
                     onChange={(e) =>
                       patchMember({ position: e.target.value as MemberRow["position"] })
