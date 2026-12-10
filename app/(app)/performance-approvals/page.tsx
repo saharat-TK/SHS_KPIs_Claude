@@ -187,7 +187,7 @@ function ApprovalQueue() {
   const approvals = useRecordApprovals(activeRecord?.id ?? 0, yearNo, quarterNo);
   const transition = useApprovalTransition(activeRecord?.id ?? 0);
   const performancePeriods = usePerformancePeriods(activeRecord?.id ?? 0);
-  const periods = performancePeriods.data ?? [];
+  const periods = useMemo(() => performancePeriods.data ?? [], [performancePeriods.data]);
   const openYears = useMemo(
     () =>
       Array.from(new Set(periods.filter((p) => p.isOpen).map((p) => p.yearNo))).sort(
@@ -198,13 +198,16 @@ function ApprovalQueue() {
   const openQuarters = useMemo(() => openQuartersForYear(periods, yearNo), [periods, yearNo]);
 
   // Keep the selection pinned to an open period: on first load, and whenever
-  // the active record changes to one with a different open-period set, jump
-  // to the earliest open Year/Quarter instead of showing a closed period.
+  // the active record changes to one with a different open-period set. Stay in
+  // the selected year when it has an open quarter, and only otherwise fall back
+  // to the earliest open year. (Always falling back is what made a later year
+  // unselectable: picking Y5 kept Q1, Y5 Q1 was closed, and this snapped the
+  // selection back to Y1.)
   useEffect(() => {
     if (!activeRecord || performancePeriods.isLoading) return;
     if (isPeriodOpen(periods, yearNo, quarterNo)) return;
     if (openYears.length === 0) return;
-    const targetYear = openYears[0];
+    const targetYear = openYears.includes(yearNo) ? yearNo : openYears[0];
     const targetQuarter = firstOpenQuarter(periods, targetYear);
     if (targetQuarter == null) return;
     setYearNo(targetYear);
@@ -423,7 +426,16 @@ function ApprovalQueue() {
             <Select
               className="rounded-lg"
               value={String(yearNo)}
-              onChange={(e) => setYearNo(Number(e.target.value))}
+              onChange={(e) => {
+                // Move the quarter along with the year: the old quarter may
+                // not be open in the new year (e.g. Q1 → Y5, where only Q4 is).
+                const nextYear = Number(e.target.value);
+                setYearNo(nextYear);
+                if (!isPeriodOpen(periods, nextYear, quarterNo)) {
+                  const q = firstOpenQuarter(periods, nextYear);
+                  if (q != null) setQuarterNo(q);
+                }
+              }}
             >
               {openYears.length === 0 ? (
                 <option value={yearNo} disabled>
