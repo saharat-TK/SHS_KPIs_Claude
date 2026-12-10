@@ -37,6 +37,7 @@ export async function GET(
          k.name                     AS kpiName,
          k.committee_id             AS committeeId,
          c.name                     AS committeeName,
+         k.person_in_charge_id      AS personInChargeId,
          k.unit                     AS unit,
          k.has_children             AS hasChildren,
          k.threshold_green          AS thresholdGreen,

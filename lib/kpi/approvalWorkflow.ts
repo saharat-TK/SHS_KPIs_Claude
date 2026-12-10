@@ -129,10 +129,16 @@ export function stageForPosition(
  *  person per committee — see the roster's diffCounselorLeadSlots), and a
  *  person holding it gets both stages, not just one. That intentionally lets
  *  them forward their own submission and then give it final approval — the
- *  two-step check only holds when Counselor and Lead are different people. */
+ *  two-step check only holds when Counselor and Lead are different people.
+ *
+ *  The KPI's person in charge is additive too: they may submit their own KPI's
+ *  quarter (the member stage, which grants nothing but submit) whatever their
+ *  position, so a Lead or Counselor who owns a KPI can still send it up. The
+ *  Counselor's final approval remains the independent check. */
 export function resolveStageRoles(
   position: Position | null | undefined,
   isAdmin: boolean,
+  isPersonInCharge = false,
 ): StageRole[] {
   const stages: StageRole[] = [];
   if (position === "Counselor and Committee Lead") {
@@ -141,8 +147,18 @@ export function resolveStageRoles(
     const positionStage = stageForPosition(position);
     if (positionStage) stages.push(positionStage);
   }
+  if (isPersonInCharge && !stages.includes("member")) stages.push("member");
   if (isAdmin) stages.push("admin");
   return stages;
+}
+
+/** True when `facultyId` is the KPI's person in charge. Both must be set: an
+ *  unassigned KPI makes nobody its owner. */
+export function isPersonInChargeOf(
+  personInChargeId: string | null | undefined,
+  facultyId: string | null | undefined,
+): boolean {
+  return !!personInChargeId && !!facultyId && personInChargeId === facultyId;
 }
 
 /** Map a committee membership position (+ app role) to a single acting stage.

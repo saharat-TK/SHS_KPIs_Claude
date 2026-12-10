@@ -9,6 +9,7 @@ import {
   availableActions,
   canEditDespiteApprovalLock,
   isApprovalDataLocked,
+  isPersonInChargeOf,
   resolveStageRoles,
 } from "../lib/kpi/approvalWorkflow.ts";
 import { resolvePosition, resolveSystemRole } from "../lib/kpi/approvalServer.ts";
@@ -231,6 +232,44 @@ test("an admin adds reverse-from-approved to whatever their position allows", ()
       assert.deepEqual(availableActions(stages, state), expected, `admin ${position} / ${state}`);
     }
   }
+});
+
+test("a KPI's person in charge may also submit it, whatever their position", () => {
+  for (const position of POSITIONS) {
+    for (const isAdmin of [false, true]) {
+      const stages = resolveStageRoles(position, isAdmin, true);
+      for (const state of STATES) {
+        const expected = [...(POSITION_ACTIONS[String(position)][state] ?? [])];
+        if ((state === "draft" || state === "returned") && !expected.includes("submit")) {
+          expected.unshift("submit");
+        }
+        if (isAdmin && state === "approved") expected.push("reverse");
+        assert.deepEqual(
+          availableActions(stages, state),
+          expected,
+          `person in charge, ${isAdmin ? "admin " : ""}${position} / ${state}`,
+        );
+      }
+    }
+  }
+  // Submitting is all it adds: the locked-data exceptions stay with the reviewers.
+  for (const state of STATES) {
+    assert.equal(canEditDespiteApprovalLock(state, resolveStageRoles(null, false, true)), false);
+  }
+});
+
+test("person in charge: both ids must be set and equal", () => {
+  assert.equal(isPersonInChargeOf("fac-022", "fac-022"), true);
+  assert.equal(isPersonInChargeOf("fac-022", "fac-016"), false);
+  assert.equal(isPersonInChargeOf(null, "fac-022"), false);
+  assert.equal(isPersonInChargeOf("", ""), false);
+  assert.equal(isPersonInChargeOf("fac-022", null), false);
+});
+
+test("the approval route resolves the person in charge from the KPI row", () => {
+  const src = source("../app/api/perf-kpis/[id]/approval/route.ts");
+  assert.match(src, /person_in_charge_id AS personInChargeId/);
+  assert.match(src, /isPersonInChargeOf\(kpi\.personInChargeId, actorId\)/);
 });
 
 test("the route gate comes before the position: viewers act at no stage at all", () => {

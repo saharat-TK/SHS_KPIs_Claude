@@ -568,6 +568,8 @@ export interface PerfKpiApproval {
   // Joined/derived, present on the record-level queue listing:
   kpiName?: string;
   committeeName?: string;
+  /** The KPI's person in charge, who may submit it whatever their position. */
+  personInChargeId?: string | null;
   unit?: string | null;
   /** Target for this row's yearNo, from perf_kpi_annual_target. */
   annualTarget?: number | null;
