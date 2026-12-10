@@ -26,7 +26,6 @@ import {
   useDataSourceColumns,
   useDataSourceEntries,
   useDataSourceLinks,
-  useDeleteDataSource,
   useDeleteDataSourceLink,
   useUpdateDataSource,
   useFacultyRecords,
@@ -34,6 +33,7 @@ import {
 } from "@/lib/data/hooks";
 import {
   buildColumnChoices,
+  canDeleteDataSource,
   sourceManagerAccess,
   formatCellValue,
   formatEntryPeriod,
@@ -49,6 +49,7 @@ import { ImportEntriesModal } from "./ImportEntriesModal";
 import { downloadEntryTemplate } from "./entryTemplate";
 import { LinkKpiModal } from "./LinkKpiModal";
 import { ManageColumnsModal } from "./ManageColumnsModal";
+import { DeleteDataSourceDialog } from "./DeleteDataSourceDialog";
 import { EntriesTable, formatEntryCreatedAt } from "./EntriesTable";
 import { useT } from "@/lib/i18n/useT";
 import { cn } from "@/lib/utils";
@@ -76,7 +77,6 @@ export default function DataSourceDetailPage({
 
 function DataSourceDetail({ id }: { id: number }) {
   const router = useRouter();
-  const confirm = useConfirm();
   const t = useT();
   const { can, user } = useAuth();
   const sourceQ = useDataSource(id);
@@ -85,7 +85,7 @@ function DataSourceDetail({ id }: { id: number }) {
   const linksQ = useDataSourceLinks(id);
   const committeesQ = useCommittees();
   const update = useUpdateDataSource();
-  const remove = useDeleteDataSource();
+  const [deleting, setDeleting] = useState(false);
   const [tab, setTab] = useState("data");
   const [showColumns, setShowColumns] = useState(false);
   const [showLink, setShowLink] = useState(false);
@@ -107,6 +107,9 @@ function DataSourceDetail({ id }: { id: number }) {
   );
 
   const isAdmin = can("configure_kpis");
+  // Deleting, in any mode: an admin or the source's creator — the same rule
+  // the DELETE route enforces (canDeleteDataSource).
+  const canDelete = !!source && canDeleteDataSource(user.role, user.facultyId, source.createdBy);
   // Columns and KPI links: admins, plus this source's own committee's Committee
   // and Secretary — the same rule the columns and links routes enforce. Exact
   // membership row only, as the routes read it, so no control offers a save
@@ -205,37 +208,16 @@ function DataSourceDetail({ id }: { id: number }) {
                     >
                       {t("dataSources.detail.editDetails")}
                     </Button>
+                  </>
+                )}
+                {canDelete && (
+                  <>
                     <ActionDivider />
                     <Button
                       variant="ghost"
                       icon="delete"
                       className="text-error hover:text-error"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: t("dataSources.detail.deleteConfirmTitle"),
-                          message: (
-                            <>
-                              {t("dataSources.detail.deleteMessageLead")}{" "}
-                              <strong>{source.name}</strong>{" "}
-                              {t("dataSources.detail.deleteMessageBody", {
-                                entries: source.entryCount ?? entries.length,
-                                links: links.length,
-                              })}{" "}
-                              <strong>DELETE THIS DS</strong>{" "}
-                              {t("dataSources.detail.deleteMessageTail")}
-                            </>
-                          ),
-                          tone: "danger",
-                          confirmLabel: t("dataSources.detail.deleteConfirmLabel"),
-                          confirmPhrase: "DELETE THIS DS",
-                        });
-                        if (ok) {
-                          remove.mutate(id, {
-                            onSuccess: () =>
-                              router.push("/kpi-management/data-sources"),
-                          });
-                        }
-                      }}
+                      onClick={() => setDeleting(true)}
                     >
                       {t("dataSources.detail.delete")}
                     </Button>
@@ -486,6 +468,21 @@ function DataSourceDetail({ id }: { id: number }) {
               )
             }
           />
+
+          {canDelete && (
+            <DeleteDataSourceDialog
+              open={deleting}
+              onClose={() => setDeleting(false)}
+              source={source}
+              entries={entries}
+              columnCount={columns.length}
+              linkCount={links.length}
+              onDeleted={(mode) => {
+                setDeleting(false);
+                if (mode === "all") router.push("/kpi-management/data-sources");
+              }}
+            />
+          )}
 
           <ManageColumnsModal
             open={showColumns}

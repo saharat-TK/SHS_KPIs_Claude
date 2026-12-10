@@ -131,6 +131,52 @@ export function sourceManagerAccess(
   return null;
 }
 
+/** What a data-source delete removes:
+ *  - `data`: entries (all, or one year); columns, links and the source stay.
+ *  - `structure`: entries, columns and KPI links; the source itself stays.
+ *  - `all`: everything, including the source.
+ *  Every mode first lets the feed clear the KPI values those entries produced. */
+export type DataSourceDeleteMode = "data" | "structure" | "all";
+
+export const DATA_SOURCE_DELETE_MODES: DataSourceDeleteMode[] = ["data", "structure", "all"];
+
+/** The phrase the delete dialog asks for, per mode. */
+export const DATA_SOURCE_DELETE_PHRASES: Record<DataSourceDeleteMode, string> = {
+  data: "DELETE DATA",
+  structure: "DELETE DATA AND COLUMNS",
+  all: "DELETE THIS DS",
+};
+
+/** What DELETE /api/data-sources/[id] reports back. */
+export interface DataSourceDeleteResult {
+  id: number;
+  mode: DataSourceDeleteMode;
+  year: number | null;
+  entriesRemoved: number;
+  columnsRemoved: number;
+  linksRemoved: number;
+  /** KPI/metric quarters whose fed value was emptied. */
+  quartersCleared: number;
+  /** Quarters the clean-up left alone (closed period or approval lock). */
+  quartersSkipped: number;
+}
+
+export function isDataSourceDeleteMode(value: unknown): value is DataSourceDeleteMode {
+  return DATA_SOURCE_DELETE_MODES.includes(value as DataSourceDeleteMode);
+}
+
+/** Who may delete a data source, in any mode: an admin, or the person who
+ *  created it. A source with no recorded creator (made before created_by was
+ *  filled in) is admin-only. */
+export function canDeleteDataSource(
+  role: Role | null | undefined,
+  facultyId: string | null | undefined,
+  createdBy: string | null | undefined,
+): boolean {
+  if (role === "admin") return true;
+  return !!facultyId && !!createdBy && facultyId === createdBy;
+}
+
 /** Whether a KPI or metric may be offered as a new link target. `allowed`
  *  undefined = no restriction (admins). Otherwise the target's own committee
  *  must be one of them; an unassigned target is not. A metric is judged by its

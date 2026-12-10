@@ -48,7 +48,11 @@ test("Thai strings come back for the data source keys", () => {
   assert.equal(TH("dataSources.aggregation.sum"), "ผลรวมของ");
   assert.equal(translate("en", "dataSources.aggregation.sum"), "Sum of");
   assert.equal(
-    TH("dataSources.detail.deleteMessageBody", { entries: 5, links: 2 }).includes("5"),
+    TH("dataSources.detail.deleteDialog.removesStructure", {
+      entries: 5,
+      columns: 3,
+      links: 2,
+    }).includes("5"),
     true,
   );
 });
