@@ -22,7 +22,7 @@ export function Modal({
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: "md" | "mdWide" | "lg" | "xl" | "batch" | "full";
+  size?: "md" | "mdWide" | "lg" | "xl" | "wide" | "batch" | "full";
   /** Never grow taller than the screen: the header and footer stay put and the
    *  body scrolls instead. Opt-in, because a scrolling body clips dropdowns that
    *  are not portaled (Combobox) — only use it where none sit in the body. */
@@ -67,6 +67,9 @@ export function Modal({
           // up to 1920px so their 14 columns fit on a large monitor.
           size === "full" && "max-w-[1920px]",
           size === "batch" && "max-w-[1232px]",
+          // Between batch and full: a two-list editor (Manage Roster) that
+          // wants room for its columns but should still read as a dialog.
+          size === "wide" && "max-w-[1400px]",
           size === "xl" && "max-w-[1120px]",
           size === "lg" && "max-w-[860px]",
           size === "mdWide" && "max-w-[616px]",
