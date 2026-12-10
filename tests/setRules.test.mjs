@@ -177,7 +177,12 @@ test("no other code edits a data-source link in place", () => {
   walk(fileURLToPath(new URL("../lib", import.meta.url)));
   const updaters = files.filter((f) => /UPDATE data_source_link/.test(readFileSync(f, "utf8")));
   assert.deepEqual(
-    updaters.map((f) => f.slice(f.lastIndexOf("/app/") + 1)),
+    // Forward slashes first: on Windows the walked paths use backslashes, so
+    // "/app/" would never be found and the whole absolute path would compare.
+    updaters.map((f) => {
+      const posix = f.replaceAll("\\", "/");
+      return posix.slice(posix.lastIndexOf("/app/") + 1);
+    }),
     ["app/api/data-source-links/[id]/route.ts"],
   );
 });
