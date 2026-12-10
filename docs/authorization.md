@@ -49,6 +49,14 @@ A few more rules:
 - **Managing a data source's columns and links.** Admins can do this on any
   source. A committee-role "Committee and Secretary" can do it on their own
   committee's sources (`sourceManagerAccess`).
+- **Deleting from a data source.** Only an admin, or the person who created the
+  source (`data_source.created_by`), can do this (`canDeleteDataSource`). Sources
+  with no recorded creator are admin-only. The delete dialog offers three modes:
+  - only data, for all years or one year;
+  - data and columns, which also removes KPI links, since they map columns;
+  - the entire source.
+  Each mode first clears the KPI values the deleted entries fed, in open and
+  unlocked quarters.
 - **Hidden performance records.** Only admins can see them. Everyone else gets a
   404.
 - **"View as".** An admin can view the app as another active faculty member.

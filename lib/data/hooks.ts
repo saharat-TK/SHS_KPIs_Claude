@@ -29,6 +29,7 @@ import type {
   UnitRecord,
 } from "@/lib/types";
 import type { KpiBatchRow } from "@/lib/kpi/kpiBatch";
+import type { DataSourceDeleteMode, DataSourceDeleteResult } from "@/lib/kpi/dataSources";
 import type { Translator } from "@/lib/i18n/dictionaries";
 import {
   academicCatalogRepo,
@@ -1121,9 +1122,47 @@ export function useUpdateDataSource() {
 export function useDeleteDataSource() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => dataSourcesRepo.remove(id),
-    meta: { toast: (_d, _v, t) => t("dataSources.toast.deleted") },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["dataSources"] }),
+    mutationFn: ({
+      id,
+      mode,
+      year = null,
+    }: {
+      id: number;
+      mode: DataSourceDeleteMode;
+      year?: number | null;
+    }) => dataSourcesRepo.remove(id, mode, year),
+    meta: {
+      toast: (d, _v, t) => {
+        const r = d as DataSourceDeleteResult;
+        const head =
+          r.mode === "all"
+            ? t("dataSources.toast.deleted")
+            : r.mode === "structure"
+              ? t("dataSources.toast.structureDeleted", {
+                  entries: r.entriesRemoved,
+                  columns: r.columnsRemoved,
+                  links: r.linksRemoved,
+                })
+              : t("dataSources.toast.dataDeleted", { entries: r.entriesRemoved });
+        return r.quartersCleared > 0
+          ? `${head} · ${t("dataSources.toast.quartersCleared", { count: r.quartersCleared })}`
+          : head;
+      },
+    },
+    onSuccess: (_d, { id, mode }) => {
+      qc.invalidateQueries({ queryKey: ["dataSources"] });
+      if (mode === "all") {
+        // remove, not invalidate: the page navigates away, and refetching a
+        // source that no longer exists would only produce 404s.
+        qc.removeQueries({ queryKey: qk.dataSource(id) });
+      } else {
+        qc.invalidateQueries({ queryKey: qk.dataSource(id) });
+        qc.invalidateQueries({ queryKey: ["dataSourceEntries", id] });
+        qc.invalidateQueries({ queryKey: qk.dataSourceColumns(id) });
+        qc.invalidateQueries({ queryKey: qk.dataSourceLinks(id) });
+      }
+      invalidatePerformanceValues(qc);
+    },
   });
 }
 

@@ -42,6 +42,7 @@ import type {
 } from "@/lib/types";
 import type { CommitteeUsage } from "@/lib/kpi/committee";
 import type { KpiBatchRow } from "@/lib/kpi/kpiBatch";
+import type { DataSourceDeleteMode, DataSourceDeleteResult } from "@/lib/kpi/dataSources";
 import { delay, getDB, uid } from "./store";
 import { BASE_PATH } from "@/lib/basePath";
 
@@ -847,11 +848,18 @@ export const dataSourcesRepo = {
       }),
       "Failed to update data source",
     ),
-  remove: async (id: number): Promise<{ id: number }> =>
-    jsonOrThrow(
-      await fetch(`/api/data-sources/${id}`, { method: "DELETE" }),
+  remove: async (
+    id: number,
+    mode: DataSourceDeleteMode = "all",
+    year: number | null = null,
+  ): Promise<DataSourceDeleteResult> => {
+    const qs = new URLSearchParams({ mode });
+    if (year != null) qs.set("year", String(year));
+    return jsonOrThrow(
+      await fetch(`/api/data-sources/${id}?${qs}`, { method: "DELETE" }),
       "Failed to delete data source",
-    ),
+    );
+  },
 
   columns: async (id: number): Promise<DataSourceColumn[]> =>
     jsonOrThrow(await fetch(`/api/data-sources/${id}/columns`), "Failed to load columns"),
