@@ -51,7 +51,7 @@ export const DATA_SOURCE_FROM = `
 
 export const COLUMN_SELECT = `
   id, data_source_id AS dataSourceId, col_key AS colKey, label,
-  data_type AS dataType, unit, options, ref_col_key AS refColKey,
+  data_type AS dataType, unit, options, formula, ref_col_key AS refColKey,
   is_multiple AS isMultiple, auto_fill AS autoFill, is_required AS isRequired,
   sort_order AS sortOrder
 `;
@@ -77,6 +77,7 @@ export function mapColumnRow(row: RowDataPacket): DataSourceColumn {
     dataType: row.dataType,
     unit: row.unit ?? null,
     options: parseJsonColumn<string[] | null>(row.options, null),
+    formula: row.formula ?? null,
     refColKey: row.refColKey ?? null,
     isMultiple: !!row.isMultiple,
     autoFill: row.autoFill === "share" ? "share" : null,
@@ -112,6 +113,20 @@ export function mapEntryRow(row: RowDataPacket): DataSourceEntry {
     updatedAt: row.updatedAt,
     recordedByName: row.recordedByName ?? undefined,
   };
+}
+
+/** Serialize source changes that can affect the calculated values fed to KPIs. */
+export async function lockDataSource(conn: PoolConnection, id: number | string) {
+  await conn.query("SELECT id FROM data_source WHERE id = ? FOR UPDATE", [id]);
+}
+
+export async function loadSourceColumns(db: Db, id: number | string): Promise<DataSourceColumn[]> {
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT ${COLUMN_SELECT} FROM data_source_column
+      WHERE data_source_id = ? ORDER BY sort_order, id`,
+    [id],
+  );
+  return rows.map(mapColumnRow);
 }
 
 export const LINK_SELECT = `
@@ -257,18 +272,12 @@ export async function loadSourceShape(
   );
   if (rows.length === 0) return null;
 
-  const [cols] = await db.query<RowDataPacket[]>(
-    `SELECT ${COLUMN_SELECT} FROM data_source_column
-      WHERE data_source_id = ? ORDER BY sort_order, id`,
-    [dataSourceId],
-  );
-
   return {
     id: Number(rows[0].id),
     committeeId: rows[0].committeeId,
     periodGrain: rows[0].periodGrain,
     status: rows[0].status,
-    columns: cols.map(mapColumnRow),
+    columns: await loadSourceColumns(db, dataSourceId),
   };
 }
 

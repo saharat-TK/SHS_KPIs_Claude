@@ -24,6 +24,7 @@ export const DATA_SOURCE_COLUMN_TYPES: DataSourceColumnType[] = [
   "text",
   "url",
   "number",
+  "calculated",
   "date",
   "select",
   "boolean",
@@ -38,6 +39,7 @@ export const COLUMN_TYPE_LABELS: Record<DataSourceColumnType, string> = {
   text: "Text",
   url: "URL",
   number: "Number",
+  calculated: "Calculated",
   date: "Date",
   select: "Choice",
   boolean: "Yes / No",
@@ -354,13 +356,18 @@ export function validateEntryValues(
   const byKey = new Map(columns.map((c) => [c.colKey, c]));
 
   for (const key of Object.keys(values)) {
-    if (!byKey.has(key)) {
+    const column = byKey.get(key);
+    if (!column) {
       throw invalid(t("dataSources.validation.unknownColumn", { key }));
+    }
+    if (column.dataType === "calculated") {
+      throw invalid(t("dataSources.validation.calculatedReadOnly", { label: column.label }));
     }
   }
 
   const out: Record<string, DataSourceCellValue> = {};
   for (const column of columns) {
+    if (column.dataType === "calculated") continue;
     const value = coerceCellValue(column, values[column.colKey], t);
     if (column.isRequired && value === null && !opts.allowIncomplete) {
       throw invalid(t("dataSources.validation.required", { label: column.label }));
@@ -381,6 +388,10 @@ export function valuesForSubmit(
 ): Record<string, DataSourceCellValue> {
   const out = { ...values };
   for (const column of columns) {
+    if (column.dataType === "calculated") {
+      delete out[column.colKey];
+      continue;
+    }
     const value = out[column.colKey];
     if (column.dataType === "date" && typeof value === "string") {
       out[column.colKey] = formatDateBE(value);
@@ -395,7 +406,7 @@ export function missingRequired(
   values: Record<string, DataSourceCellValue | undefined>,
 ): string[] {
   return columns
-    .filter((c) => c.isRequired && (values[c.colKey] ?? null) === null)
+    .filter((c) => c.dataType !== "calculated" && c.isRequired && (values[c.colKey] ?? null) === null)
     .map((c) => c.label);
 }
 
@@ -633,7 +644,8 @@ export function buildEntryTemplateCsv(args: {
   columns: ColumnSpec[];
   choices?: Record<string, TemplateChoice[]>;
 }): string {
-  const { sourceName, grain, columns, choices = {} } = args;
+  const { sourceName, grain, choices = {} } = args;
+  const columns = args.columns.filter((column) => column.dataType !== "calculated");
   const comment = (text: string) => (text ? `${TEMPLATE_COMMENT} ${text}` : TEMPLATE_COMMENT);
 
   const lines: string[] = [
@@ -797,6 +809,8 @@ export function matchTemplateHeaders(
       errors.push(t("dataSources.import.headerUnrecognised", { column: cell.trim() }));
       return;
     }
+    // Ignore derived results copied from an export or another spreadsheet.
+    if (column.dataType === "calculated") return;
     if (map.columns[column.colKey] !== undefined) {
       errors.push(t("dataSources.import.headerDuplicate", { label: column.label }));
       return;
@@ -814,7 +828,7 @@ export function matchTemplateHeaders(
   }
   // A missing required column is reported once here rather than once per row.
   for (const column of columns) {
-    if (column.isRequired && map.columns[column.colKey] === undefined) {
+    if (column.dataType !== "calculated" && column.isRequired && map.columns[column.colKey] === undefined) {
       errors.push(t("dataSources.import.headerMissingRequired", { label: column.label }));
     }
   }
@@ -893,6 +907,7 @@ export function collectEntryRows(args: {
     const raw: Record<string, string> = {};
 
     for (const column of columns) {
+      if (column.dataType === "calculated") continue;
       const index = map.columns[column.colKey];
       const cell = cellAt(cells, index === undefined ? null : index);
       const { value, error } = readCell(column, cell, labels, t);
@@ -976,6 +991,6 @@ export function entryFingerprint(
   return JSON.stringify([
     year,
     quarter,
-    columns.map((c) => values[c.colKey] ?? null),
+    columns.filter((c) => c.dataType !== "calculated").map((c) => values[c.colKey] ?? null),
   ]);
 }

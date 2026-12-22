@@ -52,7 +52,7 @@ const FIRST_COL = "!pl-[20px]";
 const FIRST_ROW = "!pt-[12px]";
 
 /** Stored as numbers: right-aligned and sorted numerically. */
-const NUMERIC_TYPES = new Set<string>(["number", "year_be", "month"]);
+const NUMERIC_TYPES = new Set<string>(["number", "calculated", "year_be", "month"]);
 
 export function EntriesTable({
   columns,
@@ -284,6 +284,7 @@ function GroupBody({
 
         const valueCell = (c: DataSourceColumn) => {
           const text = formatCellValue(c, e.values[c.colKey] ?? null, cellLabels);
+          const calculationError = e.calculationErrors?.[c.colKey];
           const perRow = perRowKeys.has(c.colKey);
           const emptyRequired =
             e.isIncomplete && c.isRequired && (e.values[c.colKey] ?? null) === null;
@@ -296,6 +297,8 @@ function GroupBody({
             >
               {c.dataType === "url" ? (
                 <UrlCell value={text} tooltipEvents={tooltipEvents} />
+              ) : calculationError ? (
+                <CellPreview text={text} {...tooltipEvents(t(`dataSources.calculation.${calculationError}`))} />
               ) : emptyRequired ? (
                 <span
                   className="text-error"

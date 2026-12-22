@@ -171,7 +171,10 @@ function DataSourceDetail({ id }: { id: number }) {
     const headers = ["Period", ...columns.map((c) => c.label), "Note", "Created at"];
     const rows = entries.map((e) => [
       formatEntryPeriod(e.year, e.quarter),
-      ...columns.map((c) => formatCellValue(c, e.values[c.colKey] ?? null, cellLabels)),
+      ...columns.map((c) => {
+        const value = e.values[c.colKey] ?? null;
+        return c.dataType === "calculated" && value === null ? "" : formatCellValue(c, value, cellLabels);
+      }),
       e.note ?? "",
       formatEntryCreatedAt(e.createdAt),
     ]);
@@ -512,6 +515,7 @@ function DataSourceDetail({ id }: { id: number }) {
             onClose={() => setShowColumns(false)}
             dataSourceId={id}
             columns={columns}
+            previewValues={entries[0]?.values}
           />
 
           <LinkKpiModal

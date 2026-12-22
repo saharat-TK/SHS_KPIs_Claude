@@ -26,6 +26,7 @@
     "fix:date-cells": "tsx --env-file=.env.local scripts/fix-date-cells.mjs",
     "migrate:data-source-year-be": "node --env-file=.env.local scripts/migrate-data-source-year-be.mjs",
     "migrate:data-source-entry-incomplete": "node --env-file=.env.local scripts/migrate-data-source-entry-incomplete.mjs",
+    "migrate:data-source-calculated-columns": "node --env-file=.env.local scripts/migrate-data-source-calculated-columns.mjs",
     "migrate:curriculum-degree-level": "node --env-file=.env.local scripts/migrate-curriculum-degree-level.mjs",
     "migrate:backfill-kpi-variables": "tsx --env-file=.env.local scripts/backfill-kpi-quarter-variables.mjs",
     "migrate:metric-quarter-variables": "node --env-file=.env.local scripts/migrate-metric-quarter-variables.mjs",

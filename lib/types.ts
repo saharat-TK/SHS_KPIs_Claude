@@ -631,6 +631,7 @@ export type DataSourceColumnType =
   | "text"
   | "url"
   | "number"
+  | "calculated" // read-only result from an arithmetic formula
   | "date"
   | "select"
   | "boolean"
@@ -675,6 +676,8 @@ export interface DataSourceColumn {
   unit: string | null;
   /** Allowed values; only meaningful when dataType is "select". */
   options: string[] | null;
+  /** Formula for a calculated column, with inputs referenced by col_key. */
+  formula?: string | null;
   /** "Ref by": col_key of the program column this faculty or curriculum column
    *  is linked to. Picking a program narrows this column's choices; picking a
    *  value here fills in its program. See lib/kpi/columnLinks.ts. */
@@ -696,6 +699,7 @@ export interface DataSourceEntry {
   year: number;
   quarter: number | null;
   values: Record<string, DataSourceCellValue>;
+  calculationErrors?: Record<string, "missingInput" | "divisionByZero" | "invalidResult" | "invalidFormula">;
   note: string | null;
   /** Saved with a required value empty (CSV "Import anyway with flag", or an edit
    *  left incomplete). Stored, not derived: no KPI counts the row until a save

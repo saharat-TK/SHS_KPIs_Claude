@@ -1177,6 +1177,7 @@ export function useSaveDataSourceColumns() {
       // Entries render through the column set, so their view is stale too.
       qc.invalidateQueries({ queryKey: ["dataSourceEntries", id] });
       qc.invalidateQueries({ queryKey: ["dataSources"] });
+      invalidatePerformanceValues(qc);
     },
   });
 }

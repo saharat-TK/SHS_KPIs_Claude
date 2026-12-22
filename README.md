@@ -20,6 +20,9 @@ npm run dev        # http://localhost:3000
 
 Other scripts: `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`.
 
+For an existing database, run `npm run migrate:data-source-calculated-columns`
+before using Calculated columns in Data Sources.
+
 ## What's inside
 
 | Route | Page |

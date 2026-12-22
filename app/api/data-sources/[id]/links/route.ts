@@ -6,6 +6,7 @@ import {
   LINK_SELECT,
   checkSourceManagerAccess,
   errorResponse,
+  lockDataSource,
   linkTargetCommittee,
   loadSourceShape,
   mapLinkRow,
@@ -81,9 +82,6 @@ export async function POST(
       }
     }
 
-    // Authoritative regardless of what the UI offered.
-    const mappings = await validateLinkMappings(pool, params.id, b.mappings);
-
     // Write and feed in one transaction: a new link must not leave the KPIs it
     // now governs reading whatever they said before it existed.
     const conn = await pool.getConnection();
@@ -91,6 +89,8 @@ export async function POST(
     let outcome: FeedOutcome;
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, params.id);
+      const mappings = await validateLinkMappings(conn, params.id, b.mappings);
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO data_source_link
            (data_source_id, library_kpi_id, library_metric_id, mappings, note)

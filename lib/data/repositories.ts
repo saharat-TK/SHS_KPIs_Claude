@@ -983,6 +983,7 @@ export interface DataSourceColumnInput {
   dataType: DataSourceColumnType;
   unit?: string | null;
   options?: string[] | null;
+  formula?: string | null;
   isRequired?: boolean;
   /** "Ref by" target as an index into the same array (see the columns route). */
   refIndex?: number | null;

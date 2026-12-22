@@ -26,6 +26,7 @@ import { formatNumber } from "@/lib/utils";
 import { unitNeedsDivisor } from "@/lib/kpi/progress";
 import { ACADEMIC_RANKS, RANKS } from "@/lib/types";
 import { facultyHeadcount } from "@/lib/kpi/facultyHeadcount";
+import { isNumericDataColumn } from "@/lib/kpi/calculatedColumns";
 import { DateInput } from "./DateInput";
 import type {
   AcademicCatalog,
@@ -194,7 +195,7 @@ export function MappingCard({
   onRemove: () => void;
 }) {
   const t = useT();
-  const numberColumns = columns.filter((c) => c.dataType === "number");
+  const numberColumns = columns.filter((c) => isNumericDataColumn(c.dataType));
   // "Count of rows (distinct)" compares values rather than adding them, so any
   // column can be counted — e.g. a paper key, to count papers not author rows.
   const anyColumn = !aggregationNeedsNumberColumn(mapping.aggregation);
@@ -1134,6 +1135,7 @@ function ValueInput({
         />
       );
     case "number":
+    case "calculated":
       return (
         <Input value={value} inputMode="decimal" onChange={(e) => onChange(e.target.value)} />
       );
