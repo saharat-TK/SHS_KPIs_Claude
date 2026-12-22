@@ -22,6 +22,9 @@ export function perRowColKeys(columns: DataSourceColumn[]): Set<string> {
   const keys = new Set<string>([multiple.main.colKey]);
   if (multiple.target) keys.add(multiple.target.colKey);
   for (const share of layout.shares) keys.add(share.colKey);
+  for (const column of columns) {
+    if (column.dataType === "calculated") keys.add(column.colKey);
+  }
   return keys;
 }
 

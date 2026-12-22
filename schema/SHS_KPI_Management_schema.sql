@@ -562,7 +562,7 @@ CREATE TABLE data_source_column (
   col_key        VARCHAR(40)  NOT NULL,                -- slug, e.g. "student_count"
   label          VARCHAR(255) NOT NULL,
   data_type      ENUM('text','url','number','date','select','boolean',
-                      'faculty','program','curriculum','year_be','month') NOT NULL DEFAULT 'text',
+                      'faculty','program','curriculum','year_be','month','calculated') NOT NULL DEFAULT 'text',
                                                        -- faculty: stores a faculty.id ("fac-001")
                                                        -- program: stores a PROGRAMS abbr ("PH")
                                                        -- curriculum: stores a CURRICULUMS abbr ("PHB")
@@ -573,6 +573,7 @@ CREATE TABLE data_source_column (
   options        JSON NULL,                            -- string[] of allowed values; only for data_type='select'.
                                                        -- NULL for faculty/program/curriculum: their options are DERIVED
                                                        -- (roster / shared catalog), never authored or stored.
+  formula        VARCHAR(500) NULL,                   -- arithmetic on Number columns by col_key
   ref_col_key    VARCHAR(40)  NULL,                    -- "ref by": col_key of the program column this faculty/curriculum
                                                        -- column is linked to (filters choices, auto-fills the program)
   is_multiple    TINYINT(1) NOT NULL DEFAULT 0,        -- entry form takes several values; saves one row per value (max one per source)

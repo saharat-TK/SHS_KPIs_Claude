@@ -14,7 +14,8 @@ import type {
 } from "@/lib/types";
 import type { AggregateParts } from "@/lib/kpi/dataSourceFilters";
 import { aggregateParts, matchesFilters } from "@/lib/kpi/dataSourceFilters";
-import { countableEntries } from "@/lib/kpi/dataSources";
+import { countableEntries, DataSourceValidationError } from "@/lib/kpi/dataSources";
+import { calculateEntryColumns } from "@/lib/kpi/calculatedColumns";
 import { isApprovalDataLocked } from "@/lib/kpi/approvalWorkflow";
 import { getApprovalState } from "@/lib/kpi/approvalServer";
 import { facultyHeadcount } from "@/lib/kpi/facultyHeadcount";
@@ -27,7 +28,7 @@ import {
 import type { FeedOutcome } from "@/lib/kpi/feedOutcome";
 import { emptyOutcome, mergeOutcomes } from "@/lib/kpi/feedOutcome";
 import { recomputeKpiQuarter } from "@/lib/kpi/performance";
-import { COLUMN_SELECT, mapColumnRow, parseJsonColumn } from "@/lib/kpi/dataSourcesServer";
+import { loadSourceColumns, parseJsonColumn } from "@/lib/kpi/dataSourcesServer";
 
 type Db = Pool | PoolConnection;
 
@@ -47,26 +48,19 @@ interface LinkRow {
   mappings: DataSourceLinkMapping[];
 }
 
-async function loadEntries(db: Db, dataSourceId: number): Promise<Entry[]> {
+async function loadEntries(db: Db, dataSourceId: number, columns: DataSourceColumn[]): Promise<Entry[]> {
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT id, year, quarter, values_json, is_incomplete FROM data_source_entry WHERE data_source_id = ?",
     [dataSourceId],
   );
-  return rows.map((r) => ({
+  const calculate = calculateEntryColumns(columns);
+  return countableEntries(rows.map((r) => ({
     id: Number(r.id),
     year: Number(r.year),
     quarter: r.quarter == null ? null : Number(r.quarter),
     values: parseJsonColumn<Record<string, DataSourceCellValue>>(r.values_json, {}),
     isIncomplete: !!r.is_incomplete,
-  }));
-}
-
-async function loadColumns(db: Db, dataSourceId: number): Promise<DataSourceColumn[]> {
-  const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT ${COLUMN_SELECT} FROM data_source_column WHERE data_source_id = ? ORDER BY sort_order, id`,
-    [dataSourceId],
-  );
-  return rows.map(mapColumnRow);
+  }))).map(calculate);
 }
 
 /** The roster behind a "per faculty member" denominator. Loaded once per feed
@@ -340,17 +334,35 @@ async function applyLink(
   return outcome;
 }
 
-/** Recompute every KPI/metric fed by one data source. */
+/** Recompute every KPI/metric fed by one data source, or just the mappings
+ *  affected by a calculated column change. */
 export async function feedFromDataSource(
   conn: PoolConnection,
   dataSourceId: number,
+  formulaChanges?: { changed: Set<string>; removed: Map<string, string> },
 ): Promise<FeedOutcome> {
-  const links = await loadLinks(conn, "WHERE l.data_source_id = ?", [dataSourceId]);
+  let links = await loadLinks(conn, "WHERE l.data_source_id = ?", [dataSourceId]);
+  if (formulaChanges) {
+    links = links.filter((link) => {
+      const mapping = link.mappings[0];
+      const keys = [
+        mapping.columnKey, mapping.numeratorColumnKey, mapping.distinctColumnKey,
+        ...(mapping.filters ?? []).map((f) => f.field),
+        ...(mapping.numeratorFilters ?? []).map((f) => f.field),
+      ];
+      for (const key of keys) {
+        const label = key && formulaChanges.removed.get(key);
+        if (label) {
+          throw new DataSourceValidationError(`"${label}" is used in a KPI or sub-KPI mapping. Remove it from the mapping before deleting the column.`);
+        }
+      }
+      return keys.some((key) => !!key && formulaChanges.changed.has(key));
+    });
+  }
   if (links.length === 0) return emptyOutcome();
 
-  const columns = await loadColumns(conn, dataSourceId);
-  // Rows flagged incomplete are held back until completed.
-  const entries = countableEntries(await loadEntries(conn, dataSourceId));
+  const columns = await loadSourceColumns(conn, dataSourceId);
+  const entries = await loadEntries(conn, dataSourceId, columns);
   const roster = await loadRoster(conn);
 
   let outcome = emptyOutcome();
@@ -386,11 +398,9 @@ export async function feedRecord(
   let outcome = emptyOutcome();
   for (const link of links) {
     if (!columnsBySource.has(link.dataSourceId)) {
-      columnsBySource.set(link.dataSourceId, await loadColumns(conn, link.dataSourceId));
-      entriesBySource.set(
-        link.dataSourceId,
-        countableEntries(await loadEntries(conn, link.dataSourceId)),
-      );
+      const columns = await loadSourceColumns(conn, link.dataSourceId);
+      columnsBySource.set(link.dataSourceId, columns);
+      entriesBySource.set(link.dataSourceId, await loadEntries(conn, link.dataSourceId, columns));
     }
     outcome = mergeOutcomes(
       outcome,

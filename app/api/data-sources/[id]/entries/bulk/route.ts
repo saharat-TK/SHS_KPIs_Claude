@@ -12,6 +12,7 @@ import type { ResultSetHeader } from "mysql2";
 import {
   checkEntryWriteAccess,
   errorResponse,
+  lockDataSource,
   loadSourceShape,
   loadRefChecker,
   resolveColumnOptions,
@@ -109,6 +110,7 @@ export async function POST(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, params.id);
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO data_source_entry
            (data_source_id, year, quarter, values_json, note, is_incomplete, recorded_by)

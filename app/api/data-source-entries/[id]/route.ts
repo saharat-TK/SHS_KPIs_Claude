@@ -6,8 +6,10 @@ import {
   ENTRY_SELECT,
   checkEntryWriteAccess,
   errorResponse,
+  lockDataSource,
   loadSourceShape,
   mapEntryRow,
+  loadSourceColumns,
   loadRefChecker,
   resolveColumnOptions,
 } from "@/lib/kpi/dataSourcesServer";
@@ -17,6 +19,7 @@ import {
   normalizeEntryPeriod,
   validateEntryValues,
 } from "@/lib/kpi/dataSources";
+import { calculateEntryColumns } from "@/lib/kpi/calculatedColumns";
 import { feedFromDataSource } from "@/lib/kpi/dataSourceFeed";
 
 export const dynamic = "force-dynamic";
@@ -84,6 +87,7 @@ export async function PATCH(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, source.id);
       await conn.query<ResultSetHeader>(
         `UPDATE data_source_entry SET ${setClauses.join(", ")} WHERE id = ?`,
         values,
@@ -101,7 +105,8 @@ export async function PATCH(
       `SELECT ${ENTRY_SELECT} ${ENTRY_FROM} WHERE e.id = ?`,
       [params.id],
     );
-    return NextResponse.json(mapEntryRow(rows[0]));
+    const calculate = calculateEntryColumns(await loadSourceColumns(pool, source.id));
+    return NextResponse.json(calculate(mapEntryRow(rows[0])));
   } catch (err) {
     return errorResponse(err, "Failed to update entry");
   }
@@ -130,6 +135,7 @@ export async function DELETE(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, source.id);
       const [result] = await conn.query<ResultSetHeader>(
         "DELETE FROM data_source_entry WHERE id = ?",
         [params.id],

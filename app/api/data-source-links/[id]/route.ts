@@ -6,6 +6,7 @@ import {
   LINK_SELECT,
   checkSourceManagerAccess,
   errorResponse,
+  lockDataSource,
   mapLinkRow,
   validateLinkMappings,
 } from "@/lib/kpi/dataSourcesServer";
@@ -55,26 +56,9 @@ export async function PATCH(
     const { dataSourceId } = access;
     const b = await req.json();
 
-    const setClauses: string[] = [];
-    const values: unknown[] = [];
-
-    if ("mappings" in b) {
-      const mappings = await validateLinkMappings(
-        pool,
-        dataSourceId,
-        b.mappings,
-      );
-      setClauses.push("mappings = ?");
-      values.push(mappings.length > 0 ? JSON.stringify(mappings) : null);
-    }
-    if ("note" in b) {
-      setClauses.push("note = ?");
-      values.push(b.note?.trim() || null);
-    }
-    if (setClauses.length === 0) {
+    if (!("mappings" in b) && !("note" in b)) {
       return NextResponse.json({ error: "No fields to update" }, { status: 400 });
     }
-    values.push(params.id);
 
     // Re-feed in the same transaction. Without this the target keeps the value
     // computed under the OLD filter, so the number on screen would contradict
@@ -83,9 +67,21 @@ export async function PATCH(
     let outcome: FeedOutcome;
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, dataSourceId);
+      const setClauses: string[] = [];
+      const values: unknown[] = [];
+      if ("mappings" in b) {
+        const mappings = await validateLinkMappings(conn, dataSourceId, b.mappings);
+        setClauses.push("mappings = ?");
+        values.push(mappings.length > 0 ? JSON.stringify(mappings) : null);
+      }
+      if ("note" in b) {
+        setClauses.push("note = ?");
+        values.push(b.note?.trim() || null);
+      }
       await conn.query<ResultSetHeader>(
         `UPDATE data_source_link SET ${setClauses.join(", ")} WHERE id = ?`,
-        values,
+        [...values, params.id],
       );
       outcome = await feedFromDataSource(conn, dataSourceId);
       await conn.commit();

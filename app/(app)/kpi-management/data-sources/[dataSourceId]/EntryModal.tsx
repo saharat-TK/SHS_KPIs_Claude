@@ -63,7 +63,7 @@ export function EntryModal({
   onClose,
   dataSourceId,
   periodGrain,
-  columns,
+  columns: sourceColumns,
   entry,
   entries = [],
 }: {
@@ -82,6 +82,10 @@ export function EntryModal({
   const saveGroup = useSaveDataSourceEntryGroup();
   const confirm = useConfirm();
   const t = useT();
+  const columns = useMemo(
+    () => sourceColumns.filter((column) => column.dataType !== "calculated"),
+    [sourceColumns],
+  );
 
   /** The curriculum batch only fills a program (or degree level) in when the
    *  source has somewhere to put one, so the hint must not promise it otherwise.

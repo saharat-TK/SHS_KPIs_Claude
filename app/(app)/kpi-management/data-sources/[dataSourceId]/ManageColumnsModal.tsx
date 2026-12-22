@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, Button, Field, Input, Select, UnitSelect } from "@/components/ui";
 import { Icon } from "@/components/ui/Icon";
 import { useSaveDataSourceColumns } from "@/lib/data/hooks";
@@ -9,9 +9,15 @@ import {
   DATA_SOURCE_COLUMN_TYPES,
   isDerivedOptionType,
   slugifyColumnKey,
+  uniqueColumnKey,
 } from "@/lib/kpi/dataSources";
 import { MULTIPLE_TYPES, REF_TARGET_TYPE, validateColumnConfig } from "@/lib/kpi/columnLinks";
-import type { DataSourceColumn, DataSourceColumnType } from "@/lib/types";
+import {
+  isNumericDataColumn,
+  MAX_COLUMN_FORMULA_LENGTH,
+  validateColumnFormula,
+} from "@/lib/kpi/calculatedColumns";
+import type { DataSourceColumn, DataSourceColumnType, DataSourceEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** A row in the editor. `id` is present for columns that already exist — the
@@ -25,6 +31,7 @@ interface Draft {
   dataType: DataSourceColumnType;
   unit: string | null;
   options: string[];
+  formula: string;
   isRequired: boolean;
   /** "Ref by" target, as the target draft's `key` (new columns have no col_key yet). */
   refKey: string | null;
@@ -39,6 +46,7 @@ const newDraft = (): Draft => ({
   dataType: "text",
   unit: null,
   options: [],
+  formula: "",
   isRequired: false,
   refKey: null,
   isMultiple: false,
@@ -55,6 +63,7 @@ const toDrafts = (columns: DataSourceColumn[]): Draft[] => {
     dataType: c.dataType,
     unit: c.unit,
     options: c.options ?? [],
+    formula: c.formula ?? "",
     isRequired: c.isRequired,
     refKey: c.refColKey ? (keyOf.get(c.refColKey) ?? null) : null,
     isMultiple: !!c.isMultiple,
@@ -74,6 +83,7 @@ const normalizeLinks = (ds: Draft[]): Draft[] => {
       refKey: refOk ? d.refKey : null,
       isMultiple: d.isMultiple && MULTIPLE_TYPES.includes(d.dataType),
       share: d.share && d.dataType === "number",
+      isRequired: d.isRequired && d.dataType !== "calculated",
     };
   });
 };
@@ -83,11 +93,13 @@ export function ManageColumnsModal({
   onClose,
   dataSourceId,
   columns,
+  previewValues,
 }: {
   open: boolean;
   onClose: () => void;
   dataSourceId: number;
   columns: DataSourceColumn[];
+  previewValues?: DataSourceEntry["values"];
 }) {
   const t = useT();
   const save = useSaveDataSourceColumns();
@@ -122,11 +134,45 @@ export function ManageColumnsModal({
       return next;
     });
 
+  const reservedKeys = new Set([
+    ...columns.map((column) => column.colKey),
+    ...drafts.flatMap((draft) => draft.colKey ? [draft.colKey] : []),
+  ]);
+  const columnKeys = new Map(drafts.map((draft) => {
+    const key = draft.colKey ?? uniqueColumnKey(slugifyColumnKey(draft.label), reservedKeys);
+    reservedKeys.add(key);
+    return [draft.key, key];
+  }));
+  const formulaColumns = drafts.map((draft) => ({
+    ...draft,
+    colKey: columnKeys.get(draft.key)!,
+  }));
+  const formulaColumnsByKey = new Map(formulaColumns.map((draft) => [draft.colKey, draft]));
+  const numberColumns = formulaColumns.filter((draft) => draft.dataType === "number" && draft.label.trim());
+  const formulas = new Map(formulaColumns
+    .filter((draft) => draft.dataType === "calculated")
+    .map((draft) => [draft.key, validateColumnFormula(draft.formula, formulaColumnsByKey)]));
+
+  const insertReference = (formulaKey: string, inputKey: string, formula: string) => {
+    setDrafts((previous) => previous.map((draft) => {
+      if (draft.key === formulaKey) return { ...draft, formula };
+      // Hold this key if a new input column is renamed or reordered before Save.
+      if (draft.key === inputKey) return { ...draft, colKey: columnKeys.get(inputKey) };
+      return draft;
+    }));
+  };
+
   const problems = [
     ...drafts.flatMap((d) => {
       if (!d.label.trim()) return [t("dataSources.columns.problemLabelRequired")];
       if (d.dataType === "select" && d.options.filter(Boolean).length === 0) {
         return [t("dataSources.columns.problemNeedsOption", { label: d.label.trim() })];
+      }
+      const formula = formulas.get(d.key);
+      if (formula && "error" in formula) {
+        return [formula.error === "invalidInput"
+          ? t("dataSources.columns.formulaInvalidInput", { label: d.label, input: formula.input })
+          : t("dataSources.columns.formulaInvalid", { label: d.label })];
       }
       return [];
     }),
@@ -167,11 +213,12 @@ export function ManageColumnsModal({
                   id: dataSourceId,
                   columns: drafts.map((d) => ({
                     id: d.id,
-                    colKey: d.colKey,
+                    colKey: columnKeys.get(d.key),
                     label: d.label.trim(),
                     dataType: d.dataType,
                     unit: d.unit,
                     options: d.dataType === "select" ? d.options.filter(Boolean) : null,
+                    formula: d.dataType === "calculated" ? d.formula.trim() : null,
                     isRequired: d.isRequired,
                     refIndex: d.refKey ? (indexOf.get(d.refKey) ?? null) : null,
                     isMultiple: d.isMultiple,
@@ -202,6 +249,16 @@ export function ManageColumnsModal({
                 draft={d}
                 refCandidates={drafts.filter(
                   (o) => o.key !== d.key && REF_TARGET_TYPE[d.dataType] === o.dataType,
+                )}
+                formulaEditor={d.dataType === "calculated" && (
+                  <FormulaEditor
+                    draft={d}
+                    inputs={numberColumns}
+                    compiled={formulas.get(d.key)}
+                    previewValues={previewValues}
+                    onChange={(formula) => update(d.key, { formula })}
+                    onInsert={(inputKey, formula) => insertReference(d.key, inputKey, formula)}
+                  />
                 )}
                 isFirst={i === 0}
                 isLast={i === drafts.length - 1}
@@ -234,6 +291,7 @@ export function ManageColumnsModal({
 function ColumnRow({
   draft,
   refCandidates,
+  formulaEditor,
   isFirst,
   isLast,
   onChange,
@@ -243,6 +301,7 @@ function ColumnRow({
   draft: Draft;
   /** Columns this one may be "ref by" (Programs columns, for faculty/curriculum). */
   refCandidates: Draft[];
+  formulaEditor: React.ReactNode;
   isFirst: boolean;
   isLast: boolean;
   onChange: (patch: Partial<Draft>) => void;
@@ -268,11 +327,14 @@ function ColumnRow({
           <Field label={t("dataSources.columns.typeField")}>
             <Select
               value={draft.dataType}
+              disabled={draft.id != null && draft.dataType === "calculated"}
               onChange={(e) =>
                 onChange({ dataType: e.target.value as DataSourceColumnType })
               }
             >
-              {DATA_SOURCE_COLUMN_TYPES.map((type) => (
+              {DATA_SOURCE_COLUMN_TYPES.filter(
+                (type) => type !== "calculated" || draft.id == null || draft.dataType === "calculated",
+              ).map((type) => (
                 <option key={type} value={type}>
                   {t(`dataSources.columnType.${type}`)}
                 </option>
@@ -280,7 +342,7 @@ function ColumnRow({
             </Select>
           </Field>
         </div>
-        {draft.dataType === "number" && (
+        {isNumericDataColumn(draft.dataType) && (
           <div className="w-40">
             <Field label={t("dataSources.columns.unitField")}>
               <UnitSelect
@@ -290,14 +352,16 @@ function ColumnRow({
             </Field>
           </div>
         )}
-        <label className="flex items-center gap-xs pb-sm text-body-sm">
-          <input
-            type="checkbox"
-            checked={draft.isRequired}
-            onChange={(e) => onChange({ isRequired: e.target.checked })}
-          />
-          {t("dataSources.columns.required")}
-        </label>
+        {draft.dataType !== "calculated" && (
+          <label className="flex items-center gap-xs pb-sm text-body-sm">
+            <input
+              type="checkbox"
+              checked={draft.isRequired}
+              onChange={(e) => onChange({ isRequired: e.target.checked })}
+            />
+            {t("dataSources.columns.required")}
+          </label>
+        )}
         <div className="flex items-center gap-xxs pb-xs">
           <IconButton
             icon="arrow_upward"
@@ -318,6 +382,8 @@ function ColumnRow({
           />
         </div>
       </div>
+
+      {formulaEditor}
 
       {draft.dataType === "select" && (
         <div className="mt-sm">
@@ -409,6 +475,88 @@ function ColumnRow({
         {t("dataSources.columns.storedAs")} <code>{key}</code>
         {draft.id ? "" : ` ${t("dataSources.columns.newSuffix")}`}
       </p>
+    </div>
+  );
+}
+
+function FormulaEditor({
+  draft,
+  inputs,
+  compiled,
+  previewValues,
+  onChange,
+  onInsert,
+}: {
+  draft: Draft;
+  inputs: Array<Draft & { colKey: string }>;
+  compiled?: ReturnType<typeof validateColumnFormula>;
+  previewValues?: DataSourceEntry["values"];
+  onChange: (formula: string) => void;
+  onInsert: (key: string, formula: string) => void;
+}) {
+  const t = useT();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const preview = compiled && "evaluate" in compiled
+    ? compiled.evaluate(
+        previewValues ?? Object.fromEntries([...compiled.references].map((key) => [key, 1])),
+      )
+    : null;
+
+  return (
+    <div className="mt-sm flex flex-col gap-xs">
+      <div className="flex flex-wrap items-start gap-sm">
+        <div className="min-w-[14rem] flex-1">
+          <Field label={t("dataSources.columns.formulaField")} hint={t("dataSources.columns.formulaHint")}>
+            <Input
+              ref={inputRef}
+              className="font-mono"
+              value={draft.formula}
+              maxLength={MAX_COLUMN_FORMULA_LENGTH}
+              onChange={(event) => onChange(event.target.value)}
+              placeholder="[total_cost] / [quantity]"
+            />
+          </Field>
+        </div>
+        <div className="w-52">
+          <Field label={t("dataSources.columns.formulaInputLabel")}>
+            <Select
+              value=""
+              disabled={inputs.length === 0}
+              onChange={(event) => {
+                const column = inputs.find((candidate) => candidate.key === event.target.value);
+                if (!column) return;
+                const start = inputRef.current?.selectionStart ?? draft.formula.length;
+                const end = inputRef.current?.selectionEnd ?? start;
+                const reference = `[${column.colKey}]`;
+                const formula = draft.formula.slice(0, start) + reference + draft.formula.slice(end);
+                if (formula.length > MAX_COLUMN_FORMULA_LENGTH) return;
+                onInsert(column.key, formula);
+                requestAnimationFrame(() => {
+                  inputRef.current?.focus();
+                  inputRef.current?.setSelectionRange(start + reference.length, start + reference.length);
+                });
+              }}
+            >
+              <option value="">{t(inputs.length
+                ? "dataSources.columns.formulaSelectInput"
+                : "dataSources.columns.formulaNoInputs")}</option>
+              {inputs.map((column) => (
+                <option key={column.key} value={column.key}>
+                  {column.label} [{column.colKey}]
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </div>
+      {preview && (
+        <p aria-live="polite" className="text-body-sm text-mute">
+          {t(previewValues ? "dataSources.columns.formulaPreviewRow" : "dataSources.columns.formulaPreviewSample", {
+            value: preview.error ? t(`dataSources.calculation.${preview.error}`) : String(preview.value),
+          })}
+        </p>
+      )}
+      <p className="text-caption-sm text-mute">{t("dataSources.columns.formulaKpiHint")}</p>
     </div>
   );
 }

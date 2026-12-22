@@ -14,6 +14,7 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import {
   checkEntryWriteAccess,
   errorResponse,
+  lockDataSource,
   loadSourceShape,
   loadRefChecker,
   resolveColumnOptions,
@@ -125,6 +126,7 @@ export async function PUT(
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, params.id);
 
       for (const row of prepared) {
         if (row.id === undefined) continue;

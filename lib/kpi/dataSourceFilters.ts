@@ -18,6 +18,7 @@ import {
   parseYearBE,
 } from "./cellFormats.ts";
 import { englishT, type Translator } from "../i18n/dictionaries.ts";
+import { isNumericDataColumn } from "./calculatedColumns.ts";
 
 // Which rows of a data source count toward a KPI, and how they become a number.
 //
@@ -127,6 +128,7 @@ export const aggregationNeedsNumberColumn = (kind: AggregationKind) =>
 export function operatorsFor(dataType: DataSourceColumnType): FilterOperator[] {
   switch (dataType) {
     case "number":
+    case "calculated":
       return ["eq", "gte", "lte", "between"];
     case "year_be":
     case "month":
@@ -197,7 +199,8 @@ function normalizeOperand(
     throw invalid(`${what} needs a value`);
   }
   switch (column.dataType) {
-    case "number": {
+    case "number":
+    case "calculated": {
       const n = Number(raw);
       if (!Number.isFinite(n)) throw invalid(`${what} must be a number`);
       return n;
@@ -493,7 +496,7 @@ export function validateMappings(
     } else {
       const col = byKey.get(columnKey);
       if (!col) throw invalid(`Unknown column "${columnKey}"`);
-      if (aggregationNeedsNumberColumn(aggregation) && col.dataType !== "number") {
+      if (aggregationNeedsNumberColumn(aggregation) && !isNumericDataColumn(col.dataType)) {
         throw invalid(`"${col.label}" is not a number column, so it cannot be aggregated`);
       }
     }
@@ -578,7 +581,7 @@ export function validateMappings(
         }
         const col = byKey.get(numeratorColumnKey);
         if (!col) throw invalid(`Unknown column "${numeratorColumnKey}"`);
-        if (col.dataType !== "number") {
+        if (!isNumericDataColumn(col.dataType)) {
           throw invalid(`"${col.label}" is not a number column, so it cannot be aggregated`);
         }
         mapping.numeratorColumnKey = numeratorColumnKey;

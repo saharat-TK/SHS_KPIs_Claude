@@ -94,6 +94,7 @@ export function ImportEntriesModal({
     () => withResolvedOptions(columns, choices),
     [columns, choices],
   );
+  const inputColumns = columns.filter((column) => column.dataType !== "calculated");
 
   // Fingerprints of what is already stored. Built once per open file rather than
   // per row so a large import stays linear.
@@ -363,7 +364,7 @@ export function ImportEntriesModal({
                     <Th align="right">{t("dataSources.import.colLine")}</Th>
                     <Th>{t("dataSources.import.colStatus")}</Th>
                     <Th>{t("dataSources.entries.colPeriod")}</Th>
-                    {columns.map((c) => (
+                    {inputColumns.map((c) => (
                       <Th key={c.id}>{c.label}</Th>
                     ))}
                     <Th>{t("dataSources.entries.colNote")}</Th>
@@ -412,7 +413,7 @@ export function ImportEntriesModal({
                               : formatEntryPeriod(row.year, row.quarter, locale)}
                           </span>
                         </Td>
-                        {columns.map((c) => (
+                        {inputColumns.map((c) => (
                           <Td key={c.id}>
                             {/* The message rides on the cell too, so a wide table
                                 stays readable without scrolling to the list below. */}

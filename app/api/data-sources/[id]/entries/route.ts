@@ -6,12 +6,15 @@ import {
   ENTRY_SELECT,
   checkEntryWriteAccess,
   errorResponse,
+  lockDataSource,
   loadSourceShape,
   mapEntryRow,
+  loadSourceColumns,
   loadRefChecker,
   resolveColumnOptions,
 } from "@/lib/kpi/dataSourcesServer";
 import { normalizeEntryPeriod, validateEntryValues } from "@/lib/kpi/dataSources";
+import { calculateEntryColumns } from "@/lib/kpi/calculatedColumns";
 import { feedFromDataSource } from "@/lib/kpi/dataSourceFeed";
 import { requireActor } from "@/lib/auth/session";
 
@@ -43,7 +46,8 @@ export async function GET(
         ORDER BY e.year DESC, e.quarter DESC, e.id DESC`,
       values,
     );
-    return NextResponse.json(rows.map(mapEntryRow));
+    const calculate = calculateEntryColumns(await loadSourceColumns(pool, params.id));
+    return NextResponse.json(rows.map(mapEntryRow).map(calculate));
   } catch (err) {
     return errorResponse(err, "Failed to load entries");
   }
@@ -91,6 +95,7 @@ export async function POST(
     let insertId: number;
     try {
       await conn.beginTransaction();
+      await lockDataSource(conn, params.id);
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO data_source_entry
            (data_source_id, year, quarter, values_json, note, recorded_by)
@@ -118,7 +123,8 @@ export async function POST(
       `SELECT ${ENTRY_SELECT} ${ENTRY_FROM} WHERE e.id = ?`,
       [insertId],
     );
-    return NextResponse.json(mapEntryRow(rows[0]), { status: 201 });
+    const calculate = calculateEntryColumns(await loadSourceColumns(pool, params.id));
+    return NextResponse.json(calculate(mapEntryRow(rows[0])), { status: 201 });
   } catch (err) {
     return errorResponse(err, "Failed to record entry");
   }
