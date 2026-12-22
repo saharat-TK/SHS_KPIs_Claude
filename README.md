@@ -21,7 +21,9 @@ npm run dev        # http://localhost:3000
 Other scripts: `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`.
 
 For an existing database, run `npm run migrate:data-source-calculated-columns`
-before using Calculated columns in Data Sources.
+before using Calculated columns in Data Sources. Calculated values are stored
+when an entry is saved. Existing rows without a saved result display a blank
+until they are saved, and formula edits take effect for each row on its next save.
 
 ## What's inside
 

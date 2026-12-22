@@ -138,6 +138,7 @@ const TABLES = [
        year           SMALLINT NOT NULL,
        quarter        TINYINT UNSIGNED NULL CHECK (quarter IS NULL OR quarter BETWEEN 1 AND 4),
        values_json    JSON NOT NULL,
+       calculated_values JSON NULL,
        note           TEXT NULL,
        recorded_by    VARCHAR(20) NULL,
        created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -195,6 +196,9 @@ async function main() {
     await ensureColumnTypes(conn);
     if (!(await columnExists(conn, "data_source_column", "formula"))) {
       await conn.query("ALTER TABLE data_source_column ADD COLUMN formula VARCHAR(500) NULL AFTER options");
+    }
+    if (!(await columnExists(conn, "data_source_entry", "calculated_values"))) {
+      await conn.query("ALTER TABLE data_source_entry ADD COLUMN calculated_values JSON NULL AFTER values_json");
     }
     await ensureLinkMappings(conn);
     await ensureMetricIsComputed(conn);

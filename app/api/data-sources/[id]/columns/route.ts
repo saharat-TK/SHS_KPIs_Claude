@@ -8,11 +8,11 @@ import {
   loadSourceShape,
   loadSourceColumns,
   lockDataSource,
+  rejectMappedCalculatedColumnRemoval,
 } from "@/lib/kpi/dataSourcesServer";
 import { requireActor, actorErrorResponse } from "@/lib/auth/session";
 import { validateColumnConfig } from "@/lib/kpi/columnLinks";
 import { validateColumnFormula } from "@/lib/kpi/calculatedColumns";
-import { feedFromDataSource } from "@/lib/kpi/dataSourceFeed";
 import {
   DATA_SOURCE_COLUMN_TYPES,
   DataSourceValidationError,
@@ -163,7 +163,6 @@ export async function PUT(
       if (problems.length > 0) throw new DataSourceValidationError(problems[0]);
 
       const byKey = new Map(linked.map((column) => [column.colKey, column]));
-      const changed = new Set<string>();
       const removed = new Map<string, string>();
       for (const column of linked) {
         if (column.dataType !== "calculated") continue;
@@ -175,9 +174,6 @@ export async function PUT(
               : `"${column.label}" needs a formula with a Number column reference, arithmetic operators, and optional parentheses.`,
           );
         }
-        if (column.id === null || existing.get(column.id)?.formula !== column.formula) {
-          changed.add(column.colKey);
-        }
       }
       for (const column of source.columns) {
         if (column.dataType === "calculated" && !seenIds.has(column.id)) {
@@ -185,6 +181,7 @@ export async function PUT(
         }
       }
 
+      await rejectMappedCalculatedColumnRemoval(conn, source.id, removed);
       const keptIds = linked.map((c) => c.id).filter((id): id is number => id != null);
       if (keptIds.length > 0) {
         await conn.query(
@@ -260,10 +257,6 @@ export async function PUT(
             { status: 409 },
           );
         }
-      }
-
-      if (changed.size > 0 || removed.size > 0) {
-        await feedFromDataSource(conn, source.id, { changed, removed });
       }
 
       const columns = await loadSourceColumns(conn, params.id);

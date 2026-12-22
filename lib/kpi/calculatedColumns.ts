@@ -5,12 +5,16 @@ export const MAX_COLUMN_FORMULA_LENGTH = 500;
 export const isNumericDataColumn = (type: DataSourceColumnType) =>
   type === "number" || type === "calculated";
 
-type CalculationError = NonNullable<DataSourceEntry["calculationErrors"]>[string];
+type CalculationError = Exclude<NonNullable<DataSourceEntry["calculationErrors"]>[string], "notSaved">;
 type Result = { value: number; error?: never } | { value: null; error: CalculationError };
 type Values = DataSourceEntry["values"];
 type Evaluate = (values: Values) => Result;
 type Operator = "+" | "-" | "*" | "/";
 type FormulaColumn = Pick<DataSourceColumn, "colKey" | "label" | "dataType" | "formula">;
+type SavedColumn = FormulaColumn & Pick<DataSourceColumn, "id">;
+
+/** Key by column ID so deleting and recreating a column cannot reuse a result. */
+export type StoredCalculations = Record<number, Result>;
 
 const failure = (error: CalculationError): Result => ({ value: null, error });
 const finite = (value: number): Result =>
@@ -104,31 +108,41 @@ export function validateColumnFormula(formula: string, columns: ReadonlyMap<stri
   return compiled;
 }
 
-/** One evaluator per source shape, shared by the entries API and KPI feed.
- *  Derived values overlay raw values in the response and are never persisted. */
-export function calculateEntryColumns(columns: FormulaColumn[]) {
+/** Compile once per save, then snapshot each written row using its final inputs. */
+export function createEntryCalculator(columns: SavedColumn[]) {
   const byKey = new Map(columns.map((column) => [column.colKey, column]));
   const formulas = columns
     .filter((column) => column.dataType === "calculated")
     .map((column) => ({
-      key: column.colKey,
+      id: column.id,
       formula: validateColumnFormula(column.formula ?? "", byKey),
     }));
 
-  return <Entry extends { values: Values }>(entry: Entry): Entry & Pick<DataSourceEntry, "calculationErrors"> => {
-    if (formulas.length === 0) return entry;
+  return (values: Values): StoredCalculations | null => {
+    if (formulas.length === 0) return null;
+    return Object.fromEntries(formulas.map(({ id, formula }) => [
+      id,
+      "evaluate" in formula ? formula.evaluate(values) : failure("invalidFormula"),
+    ]));
+  };
+}
 
-    const results = formulas.map(({ key, formula }) => ({
-      key,
-      result: "evaluate" in formula ? formula.evaluate(entry.values) : failure("invalidFormula"),
-    }));
-    const calculationErrors = Object.fromEntries(
-      results.flatMap(({ key, result }) => result.error ? [[key, result.error]] : []),
-    );
-    return {
-      ...entry,
-      values: { ...entry.values, ...Object.fromEntries(results.map(({ key, result }) => [key, result.value])) },
-      calculationErrors,
-    };
+/** Expose saved results under the current column keys for display and mappings. */
+export function createEntryCalculationReader(
+  columns: Pick<DataSourceColumn, "id" | "colKey" | "dataType">[],
+) {
+  const calculatedColumns = columns.filter((column) => column.dataType === "calculated");
+  return (raw: Values, stored: StoredCalculations | null): Pick<DataSourceEntry, "values" | "calculationErrors"> => {
+    if (calculatedColumns.length === 0) return { values: raw };
+
+    const values = { ...raw };
+    const calculationErrors: NonNullable<DataSourceEntry["calculationErrors"]> = {};
+    for (const { id, colKey } of calculatedColumns) {
+      const result = stored?.[id];
+      values[colKey] = result?.value ?? null;
+      if (result?.error) calculationErrors[colKey] = result.error;
+      if (!result) calculationErrors[colKey] = "notSaved";
+    }
+    return { values, calculationErrors };
   };
 }

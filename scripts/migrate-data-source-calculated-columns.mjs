@@ -32,7 +32,18 @@ try {
   if (changes.length > 0) {
     await connection.query(`ALTER TABLE data_source_column ${changes.join(", ")}`);
   }
-  console.log(changes.length > 0 ? "Calculated columns are ready." : "Calculated columns are already available.");
+
+  const [entryColumns] = await connection.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_schema = DATABASE() AND table_name = 'data_source_entry'
+        AND column_name = 'calculated_values'`,
+  );
+  if (entryColumns.length === 0) {
+    await connection.query("ALTER TABLE data_source_entry ADD COLUMN calculated_values JSON NULL AFTER values_json");
+  }
+  console.log(changes.length > 0 || entryColumns.length === 0
+    ? "Calculated columns are ready."
+    : "Calculated columns are already available.");
 } finally {
   await connection.end();
 }

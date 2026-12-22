@@ -11,6 +11,7 @@ import { pool } from "@/lib/db/mysql";
 import type { ResultSetHeader } from "mysql2";
 import {
   checkEntryWriteAccess,
+  createEntryCalculationWriter,
   errorResponse,
   lockDataSource,
   loadSourceShape,
@@ -44,25 +45,6 @@ export async function POST(
     // incomplete (the KPI feed skips them) instead of being rejected.
     const allowIncomplete = b.allowIncomplete === true;
 
-    const source = await loadSourceShape(pool, params.id);
-    if (!source) {
-      return NextResponse.json({ error: "Data source not found" }, { status: 404 });
-    }
-    if (source.columns.length === 0) {
-      return NextResponse.json(
-        { error: "Define this data source's columns before recording data" },
-        { status: 409 },
-      );
-    }
-
-    const denied = await checkEntryWriteAccess(
-      pool,
-      source,
-      actor.facultyId,
-      actor.role,
-    );
-    if (denied) return NextResponse.json({ error: denied }, { status: 403 });
-
     if (rows.length === 0) {
       return NextResponse.json({ error: "No rows to import" }, { status: 400 });
     }
@@ -73,51 +55,77 @@ export async function POST(
       );
     }
 
-    // Resolve the derived options once — the roster and catalog do not change
-    // mid-import, and per-row lookups would be the bulk of the request's cost.
-    const columns = await resolveColumnOptions(pool, source.columns);
-    const checkRefs = await loadRefChecker(pool, source.columns);
-
-    let incomplete = 0;
-    const values: unknown[][] = rows.map(
-      (row: { year: unknown; quarter: unknown; values?: Record<string, unknown>; note?: string | null }, i: number) => {
-        try {
-          const period = normalizeEntryPeriod(source.periodGrain, row.year, row.quarter);
-          const cells = validateEntryValues(columns, row.values ?? {}, { allowIncomplete });
-          checkRefs(cells);
-          const flagged = !isEntryComplete(columns, cells);
-          if (flagged) incomplete += 1;
-          return [
-            params.id,
-            period.year,
-            period.quarter,
-            JSON.stringify(cells),
-            row.note?.trim() || null,
-            flagged ? 1 : 0,
-            actor.facultyId,
-          ];
-        } catch (err) {
-          // The client previews with the same rules, so reaching here means the
-          // file changed or the roster did. Name the row so it stays findable.
-          if (err instanceof DataSourceValidationError) {
-            throw new DataSourceValidationError(`Row ${i + 1}: ${err.message}`);
-          }
-          throw err;
-        }
-      },
-    );
-
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
       await lockDataSource(conn, params.id);
+      const source = await loadSourceShape(conn, params.id);
+      if (!source) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Data source not found" }, { status: 404 });
+      }
+      if (source.columns.length === 0) {
+        await conn.rollback();
+        return NextResponse.json(
+          { error: "Define this data source's columns before recording data" },
+          { status: 409 },
+        );
+      }
+
+      const denied = await checkEntryWriteAccess(
+        conn,
+        source,
+        actor.facultyId,
+        actor.role,
+      );
+      if (denied) {
+        await conn.rollback();
+        return NextResponse.json({ error: denied }, { status: 403 });
+      }
+
+      // Resolve the derived options once — the roster and catalog do not change
+      // mid-import, and per-row lookups would be the bulk of the request's cost.
+      const columns = await resolveColumnOptions(conn, source.columns);
+      const checkRefs = await loadRefChecker(conn, source.columns);
+      const calculate = createEntryCalculationWriter(source.columns);
+
+      let incomplete = 0;
+      const values: unknown[][] = rows.map(
+        (row: { year: unknown; quarter: unknown; values?: Record<string, unknown>; note?: string | null }, i: number) => {
+          try {
+            const period = normalizeEntryPeriod(source.periodGrain, row.year, row.quarter);
+            const cells = validateEntryValues(columns, row.values ?? {}, { allowIncomplete });
+            checkRefs(cells);
+            const flagged = !isEntryComplete(columns, cells);
+            if (flagged) incomplete += 1;
+            return [
+              params.id,
+              period.year,
+              period.quarter,
+              JSON.stringify(cells),
+              calculate(cells),
+              row.note?.trim() || null,
+              flagged ? 1 : 0,
+              actor.facultyId,
+            ];
+          } catch (err) {
+            // The client previews with the same rules, so reaching here means the
+            // file changed or the roster did. Name the row so it stays findable.
+            if (err instanceof DataSourceValidationError) {
+              throw new DataSourceValidationError(`Row ${i + 1}: ${err.message}`);
+            }
+            throw err;
+          }
+        },
+      );
+
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO data_source_entry
-           (data_source_id, year, quarter, values_json, note, is_incomplete, recorded_by)
+           (data_source_id, year, quarter, values_json, calculated_values, note, is_incomplete, recorded_by)
          VALUES ?`,
         [values],
       );
-      await feedFromDataSource(conn, Number(params.id));
+      await feedFromDataSource(conn, source.id);
       await conn.commit();
       return NextResponse.json(
         {

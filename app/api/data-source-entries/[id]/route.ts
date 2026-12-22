@@ -5,11 +5,12 @@ import {
   ENTRY_FROM,
   ENTRY_SELECT,
   checkEntryWriteAccess,
+  createEntryCalculationWriter,
+  createEntryRowMapper,
   errorResponse,
   lockDataSource,
   loadSourceShape,
-  mapEntryRow,
-  loadSourceColumns,
+  parseJsonColumn,
   loadRefChecker,
   resolveColumnOptions,
 } from "@/lib/kpi/dataSourcesServer";
@@ -19,19 +20,23 @@ import {
   normalizeEntryPeriod,
   validateEntryValues,
 } from "@/lib/kpi/dataSources";
-import { calculateEntryColumns } from "@/lib/kpi/calculatedColumns";
+import type { DataSourceEntry } from "@/lib/types";
 import { feedFromDataSource } from "@/lib/kpi/dataSourceFeed";
 
 export const dynamic = "force-dynamic";
 
 /** The owning source of an entry, or null when the entry doesn't exist. */
-async function sourceForEntry(entryId: string) {
+async function sourceIdForEntry(entryId: string) {
   const [rows] = await pool.query<RowDataPacket[]>(
     "SELECT data_source_id AS dataSourceId FROM data_source_entry WHERE id = ?",
     [entryId],
   );
-  if (rows.length === 0) return null;
-  return loadSourceShape(pool, rows[0].dataSourceId);
+  return rows[0] ? Number(rows[0].dataSourceId) : null;
+}
+
+async function sourceForEntry(entryId: string) {
+  const sourceId = await sourceIdForEntry(entryId);
+  return sourceId === null ? null : loadSourceShape(pool, sourceId);
 }
 
 export async function PATCH(
@@ -42,71 +47,76 @@ export async function PATCH(
     const actor = await requireActor();
     const b = await req.json();
 
-    const source = await sourceForEntry(params.id);
-    if (!source) {
+    const sourceId = await sourceIdForEntry(params.id);
+    if (sourceId === null) {
       return NextResponse.json({ error: "Entry not found" }, { status: 404 });
     }
-
-    const denied = await checkEntryWriteAccess(
-      pool,
-      source,
-      actor.facultyId,
-      actor.role,
-    );
-    if (denied) return NextResponse.json({ error: denied }, { status: 403 });
-
-    const setClauses: string[] = [];
-    const values: unknown[] = [];
-
-    if ("year" in b || "quarter" in b) {
-      const period = normalizeEntryPeriod(source.periodGrain, b.year, b.quarter);
-      setClauses.push("year = ?", "quarter = ?");
-      values.push(period.year, period.quarter);
-    }
-    if ("values" in b) {
-      const columns = await resolveColumnOptions(pool, source.columns);
-      // Opt-in, sent only when editing an entry that is (or is being left) incomplete.
-      const cells = validateEntryValues(columns, b.values ?? {}, {
-        allowIncomplete: b.allowIncomplete === true,
-      });
-      (await loadRefChecker(pool, source.columns))(cells);
-      setClauses.push("values_json = ?", "is_incomplete = ?");
-      // Re-decided on every values write: completing the row clears the flag, and
-      // the KPI feed below then counts it.
-      values.push(JSON.stringify(cells), isEntryComplete(columns, cells) ? 0 : 1);
-    }
-    if ("note" in b) {
-      setClauses.push("note = ?");
-      values.push(b.note?.trim() || null);
-    }
-    if (setClauses.length === 0) {
-      return NextResponse.json({ error: "No fields to update" }, { status: 400 });
-    }
-    values.push(params.id);
 
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      await lockDataSource(conn, source.id);
-      await conn.query<ResultSetHeader>(
-        `UPDATE data_source_entry SET ${setClauses.join(", ")} WHERE id = ?`,
-        values,
+      await lockDataSource(conn, sourceId);
+      const source = await loadSourceShape(conn, sourceId);
+      const [current] = await conn.query<RowDataPacket[]>(
+        "SELECT values_json AS valuesJson FROM data_source_entry WHERE id = ? AND data_source_id = ?",
+        [params.id, sourceId],
       );
-      await feedFromDataSource(conn, source.id);
+      if (!source || !current[0]) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Entry not found" }, { status: 404 });
+      }
+      const denied = await checkEntryWriteAccess(conn, source, actor.facultyId, actor.role);
+      if (denied) {
+        await conn.rollback();
+        return NextResponse.json({ error: denied }, { status: 403 });
+      }
+
+      const setClauses: string[] = [];
+      const values: unknown[] = [];
+      let cells = parseJsonColumn<DataSourceEntry["values"]>(current[0].valuesJson, {});
+      if ("year" in b || "quarter" in b) {
+        const period = normalizeEntryPeriod(source.periodGrain, b.year, b.quarter);
+        setClauses.push("year = ?", "quarter = ?");
+        values.push(period.year, period.quarter);
+      }
+      if ("values" in b) {
+        const columns = await resolveColumnOptions(conn, source.columns);
+        // Opt-in for a row that is being saved with required inputs missing.
+        cells = validateEntryValues(columns, b.values ?? {}, {
+          allowIncomplete: b.allowIncomplete === true,
+        });
+        (await loadRefChecker(conn, source.columns))(cells);
+        setClauses.push("values_json = ?", "is_incomplete = ?");
+        values.push(JSON.stringify(cells), isEntryComplete(columns, cells) ? 0 : 1);
+      }
+      if ("note" in b) {
+        setClauses.push("note = ?");
+        values.push(b.note?.trim() || null);
+      }
+      if (setClauses.length === 0) {
+        await conn.rollback();
+        return NextResponse.json({ error: "No fields to update" }, { status: 400 });
+      }
+
+      const calculate = createEntryCalculationWriter(source.columns);
+      setClauses.push("calculated_values = ?");
+      await conn.query<ResultSetHeader>(
+        `UPDATE data_source_entry SET ${setClauses.join(", ")} WHERE id = ? AND data_source_id = ?`,
+        [...values, calculate(cells), params.id, sourceId],
+      );
+      await feedFromDataSource(conn, sourceId);
+      const [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT ${ENTRY_SELECT} ${ENTRY_FROM} WHERE e.id = ?`,
+        [params.id],
+      );
       await conn.commit();
+      return NextResponse.json(createEntryRowMapper(source.columns)(rows[0]));
     } catch (err) {
       await conn.rollback();
       throw err;
     } finally {
       conn.release();
     }
-
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT ${ENTRY_SELECT} ${ENTRY_FROM} WHERE e.id = ?`,
-      [params.id],
-    );
-    const calculate = calculateEntryColumns(await loadSourceColumns(pool, source.id));
-    return NextResponse.json(calculate(mapEntryRow(rows[0])));
   } catch (err) {
     return errorResponse(err, "Failed to update entry");
   }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseCsv } from "../lib/csv.ts";
 import {
-  calculateEntryColumns,
   compileColumnFormula,
+  createEntryCalculationReader,
+  createEntryCalculator,
   validateColumnFormula,
 } from "../lib/kpi/calculatedColumns.ts";
 import { aggregate, matchesFilters, validateMappings } from "../lib/kpi/dataSourceFilters.ts";
@@ -15,15 +16,18 @@ import {
 } from "../lib/kpi/dataSources.ts";
 import { groupEntries, perRowColKeys } from "../lib/kpi/entryGroups.ts";
 
-const total = { colKey: "total_cost", label: "Total cost", dataType: "number" };
-const quantity = { colKey: "quantity", label: "Quantity", dataType: "number" };
+const total = { id: 1, colKey: "total_cost", label: "Total cost", dataType: "number" };
+const quantity = { id: 2, colKey: "quantity", label: "Quantity", dataType: "number" };
 const unit = {
+  id: 3,
   colKey: "unit_cost",
   label: "Unit cost",
   dataType: "calculated",
   formula: "[total_cost] / [quantity]",
 };
 const columns = [total, quantity, unit];
+const calculate = createEntryCalculator(columns);
+const read = createEntryCalculationReader(columns);
 const row = (id, values) => ({ id, year: 2569, quarter: 1, values });
 
 test("formulas use precedence, parentheses, decimals, and signed numbers", () => {
@@ -54,28 +58,51 @@ test("stable references survive label changes and reject missing or non-Number i
   });
 });
 
-test("calculation projects numbers and readable failures without changing stored cells", () => {
-  const calculate = calculateEntryColumns(columns);
-  const raw = row(1, { total_cost: 1200, quantity: 4, unit_cost: 999 });
-  assert.equal(calculate(raw).values.unit_cost, 300);
-  assert.equal(raw.values.unit_cost, 999);
-  assert.equal(calculate(row(2, { total_cost: 0, quantity: 4 })).values.unit_cost, 0);
+test("calculation stores numbers and failures separately from the entered cells", () => {
+  const raw = { total_cost: 1200, quantity: 4 };
+  assert.deepEqual(calculate(raw), { 3: { value: 300 } });
+  assert.deepEqual(raw, { total_cost: 1200, quantity: 4 });
+  assert.equal(calculate({ total_cost: 0, quantity: 4 })[3].value, 0);
   for (const [input, reason] of [[0, "divisionByZero"], [null, "missingInput"], ["oops", "invalidResult"]]) {
-    const result = calculate(row(3, { total_cost: 1200, quantity: input }));
+    const inputs = { total_cost: 1200, quantity: input };
+    const stored = JSON.parse(JSON.stringify(calculate(inputs)));
+    const result = read(inputs, stored);
     assert.equal(result.values.unit_cost, null);
     assert.equal(result.calculationErrors.unit_cost, reason);
   }
-  assert.throws(() => validateEntryValues(columns, raw.values), /cannot be entered manually/);
+  assert.throws(() => validateEntryValues(columns, { ...raw, unit_cost: 999 }), /cannot be entered manually/);
+});
+
+test("formula edits leave the saved result in place until the row is saved again", () => {
+  const inputs = { total_cost: 1200, quantity: 4 };
+  const stored = calculate(inputs);
+  const updated = [total, quantity, { ...unit, formula: "([total_cost] / [quantity]) * 2" }];
+  const readUpdated = createEntryCalculationReader(updated);
+  assert.equal(readUpdated(inputs, stored).values.unit_cost, 300);
+  const savedAgain = createEntryCalculator(updated)(inputs);
+  assert.equal(readUpdated(inputs, savedAgain).values.unit_cost, 600);
+});
+
+test("rows without a saved result stay blank, including for a recreated column", () => {
+  const inputs = { total_cost: 1200, quantity: 4 };
+  const blank = read(inputs, null);
+  assert.equal(blank.values.unit_cost, null);
+  assert.equal(blank.calculationErrors.unit_cost, "notSaved");
+  const readRecreated = createEntryCalculationReader([total, quantity, { ...unit, id: 4 }]);
+  assert.equal(readRecreated(inputs, calculate(inputs)).values.unit_cost, null);
 });
 
 test("KPI mappings treat calculated values as numbers and skip unavailable results", () => {
-  const calculate = calculateEntryColumns(columns);
   const rows = [
     row(1, { total_cost: 1200, quantity: 4 }),
     row(2, { total_cost: 1000, quantity: 2 }),
     row(3, { total_cost: 0, quantity: 2 }),
     row(4, { total_cost: 50, quantity: 0 }),
-  ].map(calculate);
+    row(5, { total_cost: 5000, quantity: 2 }),
+  ].map((entry) => ({
+    ...entry,
+    ...read(entry.values, entry.id === 5 ? null : calculate(entry.values)),
+  }));
   const [mapping] = validateMappings(columns, "quarterly", [{
     aggregation: "avg", columnKey: unit.colKey, filters: [],
   }]);
@@ -99,9 +126,10 @@ test("imports ignore calculated cells and duplicate detection uses raw value ide
   assert.deepEqual(imported.headerErrors, []);
   assert.deepEqual(imported.rows[0].errors, []);
   assert.deepEqual(imported.rows[0].values, { total_cost: 1200, quantity: 4 });
+  const values = imported.rows[0].values;
   assert.equal(
-    entryFingerprint(columns, 2569, 1, imported.rows[0].values),
-    entryFingerprint(columns, 2569, 1, calculateEntryColumns(columns)(row(1, imported.rows[0].values)).values),
+    entryFingerprint(columns, 2569, 1, values),
+    entryFingerprint(columns, 2569, 1, read(values, calculate(values)).values),
   );
 });
 

@@ -699,7 +699,7 @@ export interface DataSourceEntry {
   year: number;
   quarter: number | null;
   values: Record<string, DataSourceCellValue>;
-  calculationErrors?: Record<string, "missingInput" | "divisionByZero" | "invalidResult" | "invalidFormula">;
+  calculationErrors?: Record<string, "notSaved" | "missingInput" | "divisionByZero" | "invalidResult" | "invalidFormula">;
   note: string | null;
   /** Saved with a required value empty (CSV "Import anyway with flag", or an edit
    *  left incomplete). Stored, not derived: no KPI counts the row until a save

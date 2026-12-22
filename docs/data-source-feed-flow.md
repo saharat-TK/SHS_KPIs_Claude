@@ -57,6 +57,10 @@ request.
   touches `values` re-decides the flag (`isEntryComplete`), so completing a row
   clears it and the same save re-feeds the KPIs. The flag is stored, not derived:
   marking a column Required later never pulls older rows out of a KPI.
+- **Calculated columns use saved row results.** Saving a row stores the formula
+  result in `data_source_entry.calculated_values`. The table, CSV export, and
+  KPI feed use that result. When a formula changes, each row keeps its saved
+  result until that row is saved again.
 - The feed **respects guards** (unlike the roll-up): a closed recording period, an
   approval-locked/under-review quarter, or a period with no rows is skipped and
   reported, never stamped over.
@@ -69,6 +73,8 @@ request.
 | Link update | `app/api/data-source-links/[id]/route.ts` |
 | Entry create | `app/api/data-sources/[id]/entries/route.ts` |
 | Entry update / delete | `app/api/data-source-entries/[id]/route.ts` |
+| CSV import or batch entry | `app/api/data-sources/[id]/entries/bulk/route.ts` |
+| Grouped entry save | `app/api/data-sources/[id]/entries/group/route.ts` |
 | Manual "recompute from sources" button | `app/api/performance-records/[id]/recompute-from-sources/route.ts` (uses `feedRecord`) |
 
 ## 5. Parent-KPI computed value + save

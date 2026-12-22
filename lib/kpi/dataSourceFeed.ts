@@ -14,8 +14,7 @@ import type {
 } from "@/lib/types";
 import type { AggregateParts } from "@/lib/kpi/dataSourceFilters";
 import { aggregateParts, matchesFilters } from "@/lib/kpi/dataSourceFilters";
-import { countableEntries, DataSourceValidationError } from "@/lib/kpi/dataSources";
-import { calculateEntryColumns } from "@/lib/kpi/calculatedColumns";
+import { countableEntries } from "@/lib/kpi/dataSources";
 import { isApprovalDataLocked } from "@/lib/kpi/approvalWorkflow";
 import { getApprovalState } from "@/lib/kpi/approvalServer";
 import { facultyHeadcount } from "@/lib/kpi/facultyHeadcount";
@@ -28,7 +27,7 @@ import {
 import type { FeedOutcome } from "@/lib/kpi/feedOutcome";
 import { emptyOutcome, mergeOutcomes } from "@/lib/kpi/feedOutcome";
 import { recomputeKpiQuarter } from "@/lib/kpi/performance";
-import { loadSourceColumns, parseJsonColumn } from "@/lib/kpi/dataSourcesServer";
+import { createEntryCellReader, loadSourceColumns, parseJsonColumn } from "@/lib/kpi/dataSourcesServer";
 
 type Db = Pool | PoolConnection;
 
@@ -50,17 +49,19 @@ interface LinkRow {
 
 async function loadEntries(db: Db, dataSourceId: number, columns: DataSourceColumn[]): Promise<Entry[]> {
   const [rows] = await db.query<RowDataPacket[]>(
-    "SELECT id, year, quarter, values_json, is_incomplete FROM data_source_entry WHERE data_source_id = ?",
+    `SELECT id, year, quarter, values_json AS valuesJson,
+            calculated_values AS calculatedValues, is_incomplete
+       FROM data_source_entry WHERE data_source_id = ?`,
     [dataSourceId],
   );
-  const calculate = calculateEntryColumns(columns);
+  const read = createEntryCellReader(columns);
   return countableEntries(rows.map((r) => ({
     id: Number(r.id),
     year: Number(r.year),
     quarter: r.quarter == null ? null : Number(r.quarter),
-    values: parseJsonColumn<Record<string, DataSourceCellValue>>(r.values_json, {}),
+    values: read(r).values,
     isIncomplete: !!r.is_incomplete,
-  }))).map(calculate);
+  })));
 }
 
 /** The roster behind a "per faculty member" denominator. Loaded once per feed
@@ -334,31 +335,12 @@ async function applyLink(
   return outcome;
 }
 
-/** Recompute every KPI/metric fed by one data source, or just the mappings
- *  affected by a calculated column change. */
+/** Recompute every KPI/metric fed by one data source using its saved rows. */
 export async function feedFromDataSource(
   conn: PoolConnection,
   dataSourceId: number,
-  formulaChanges?: { changed: Set<string>; removed: Map<string, string> },
 ): Promise<FeedOutcome> {
-  let links = await loadLinks(conn, "WHERE l.data_source_id = ?", [dataSourceId]);
-  if (formulaChanges) {
-    links = links.filter((link) => {
-      const mapping = link.mappings[0];
-      const keys = [
-        mapping.columnKey, mapping.numeratorColumnKey, mapping.distinctColumnKey,
-        ...(mapping.filters ?? []).map((f) => f.field),
-        ...(mapping.numeratorFilters ?? []).map((f) => f.field),
-      ];
-      for (const key of keys) {
-        const label = key && formulaChanges.removed.get(key);
-        if (label) {
-          throw new DataSourceValidationError(`"${label}" is used in a KPI or sub-KPI mapping. Remove it from the mapping before deleting the column.`);
-        }
-      }
-      return keys.some((key) => !!key && formulaChanges.changed.has(key));
-    });
-  }
+  const links = await loadLinks(conn, "WHERE l.data_source_id = ?", [dataSourceId]);
   if (links.length === 0) return emptyOutcome();
 
   const columns = await loadSourceColumns(conn, dataSourceId);

@@ -226,7 +226,7 @@ export const dataSourcesEn = {
     formulaInvalidInput: '"{label}" needs a Number column for [{input}]. Update its formula before removing the input or changing its type.',
     formulaPreviewRow: "Preview using the latest row: {value}",
     formulaPreviewSample: "Preview with 1 for each input: {value}",
-    formulaKpiHint: "Formula edits recalculate all rows. Linked KPIs refresh for periods open for recording and free of approval locks.",
+    formulaKpiHint: "This formula is applied when a row is saved. Previously saved results stay as recorded until that row is saved again.",
     required: "Required",
     moveUp: "Move up",
     moveDown: "Move down",
@@ -257,6 +257,7 @@ export const dataSourcesEn = {
     newSuffix: "(new)",
   },
   calculation: {
+    notSaved: "Save this row to calculate the value.",
     missingInput: "A formula input is blank.",
     divisionByZero: "The formula divides by zero.",
     invalidResult: "The formula did not produce a finite number.",
@@ -808,7 +809,7 @@ export const dataSourcesTh: Localized<typeof dataSourcesEn> = {
     formulaInvalidInput: 'สูตรของ "{label}" ต้องใช้คอลัมน์ตัวเลขสำหรับ [{input}] แก้สูตรก่อนลบคอลัมน์หรือเปลี่ยนประเภท',
     formulaPreviewRow: "ตัวอย่างจากแถวล่าสุด: {value}",
     formulaPreviewSample: "ตัวอย่างเมื่อแต่ละค่าที่ใช้เท่ากับ 1: {value}",
-    formulaKpiHint: "เมื่อแก้สูตร ระบบจะคำนวณใหม่ทุกแถว และอัปเดต KPI ที่เชื่อมโยงเฉพาะรอบที่เปิดให้บันทึกและไม่ถูกล็อกโดยกระบวนการอนุมัติ",
+    formulaKpiHint: "ระบบจะใช้สูตรนี้เมื่อบันทึกแถว ผลลัพธ์เดิมจะคงอยู่จนกว่าจะบันทึกแถวนั้นอีกครั้ง",
     required: "จำเป็น",
     moveUp: "เลื่อนขึ้น",
     moveDown: "เลื่อนลง",
@@ -837,6 +838,7 @@ export const dataSourcesTh: Localized<typeof dataSourcesEn> = {
     newSuffix: "(ใหม่)",
   },
   calculation: {
+    notSaved: "บันทึกแถวนี้เพื่อคำนวณค่า",
     missingInput: "ค่าที่ใช้ในสูตรยังว่างอยู่",
     divisionByZero: "สูตรหารด้วยศูนย์",
     invalidResult: "สูตรไม่ให้ผลลัพธ์เป็นตัวเลขที่มีค่าจำกัด",

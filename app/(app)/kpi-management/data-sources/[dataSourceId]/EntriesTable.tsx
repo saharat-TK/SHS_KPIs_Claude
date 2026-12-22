@@ -284,7 +284,9 @@ function GroupBody({
 
         const valueCell = (c: DataSourceColumn) => {
           const text = formatCellValue(c, e.values[c.colKey] ?? null, cellLabels);
-          const calculationError = e.calculationErrors?.[c.colKey];
+          const calculationError = e.calculationErrors && Object.hasOwn(e.calculationErrors, c.colKey)
+            ? e.calculationErrors[c.colKey]
+            : undefined;
           const perRow = perRowKeys.has(c.colKey);
           const emptyRequired =
             e.isIncomplete && c.isRequired && (e.values[c.colKey] ?? null) === null;

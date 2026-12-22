@@ -600,6 +600,7 @@ CREATE TABLE data_source_entry (
   quarter        TINYINT UNSIGNED NULL CHECK (quarter IS NULL OR quarter BETWEEN 1 AND 4),
                                                        -- NULL iff the source's period_grain = 'annual'
   values_json    JSON NOT NULL,
+  calculated_values JSON NULL,                         -- saved formula results keyed by data_source_column.id
   note           TEXT NULL,
   is_incomplete  TINYINT(1) NOT NULL DEFAULT 0,        -- 1 = saved with a required value empty; the KPI feed skips it until completed
   recorded_by    VARCHAR(20) NULL,                     -- FK -> faculty.id

@@ -13,6 +13,7 @@ import { pool } from "@/lib/db/mysql";
 import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import {
   checkEntryWriteAccess,
+  createEntryCalculationWriter,
   errorResponse,
   lockDataSource,
   loadSourceShape,
@@ -67,74 +68,80 @@ export async function PUT(
       );
     }
 
-    const source = await loadSourceShape(pool, params.id);
-    if (!source) {
-      return NextResponse.json({ error: "Data source not found" }, { status: 404 });
-    }
-
-    const denied = await checkEntryWriteAccess(
-      pool,
-      source,
-      actor.facultyId,
-      actor.role,
-    );
-    if (denied) return NextResponse.json({ error: denied }, { status: 403 });
-
-    // Every row being replaced must be one of this source's own.
-    const [owned] = await pool.query<RowDataPacket[]>(
-      "SELECT id FROM data_source_entry WHERE data_source_id = ? AND id IN (?)",
-      [params.id, originalIds],
-    );
-    if (owned.length !== new Set(originalIds).size) {
-      return NextResponse.json({ error: "Entry not found" }, { status: 404 });
-    }
-
-    let plan;
-    try {
-      plan = planGroupSave(
-        originalIds,
-        rows.map((row) => ({ id: row.id === undefined || row.id === null ? undefined : Number(row.id) })),
-      );
-    } catch (err) {
-      throw new DataSourceValidationError(err instanceof Error ? err.message : String(err));
-    }
-
-    const columns = await resolveColumnOptions(pool, source.columns);
-    const checkRefs = await loadRefChecker(pool, source.columns);
-
-    const prepared = rows.map((row, i) => {
-      try {
-        const period = normalizeEntryPeriod(source.periodGrain, row.year, row.quarter);
-        const cells = validateEntryValues(columns, row.values ?? {}, { allowIncomplete });
-        checkRefs(cells);
-        return {
-          id: row.id === undefined || row.id === null ? undefined : Number(row.id),
-          year: period.year,
-          quarter: period.quarter,
-          valuesJson: JSON.stringify(cells),
-          note: row.note?.trim() || null,
-          isIncomplete: isEntryComplete(columns, cells) ? 0 : 1,
-        };
-      } catch (err) {
-        if (err instanceof DataSourceValidationError) {
-          throw new DataSourceValidationError(`Row ${i + 1}: ${err.message}`);
-        }
-        throw err;
-      }
-    });
-
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
       await lockDataSource(conn, params.id);
+      const source = await loadSourceShape(conn, params.id);
+      if (!source) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Data source not found" }, { status: 404 });
+      }
+
+      const denied = await checkEntryWriteAccess(
+        conn,
+        source,
+        actor.facultyId,
+        actor.role,
+      );
+      if (denied) {
+        await conn.rollback();
+        return NextResponse.json({ error: denied }, { status: 403 });
+      }
+
+      // Every row being replaced must be one of this source's own.
+      const [owned] = await conn.query<RowDataPacket[]>(
+        "SELECT id FROM data_source_entry WHERE data_source_id = ? AND id IN (?)",
+        [params.id, originalIds],
+      );
+      if (owned.length !== new Set(originalIds).size) {
+        await conn.rollback();
+        return NextResponse.json({ error: "Entry not found" }, { status: 404 });
+      }
+
+      let plan;
+      try {
+        plan = planGroupSave(
+          originalIds,
+          rows.map((row) => ({ id: row.id === undefined || row.id === null ? undefined : Number(row.id) })),
+        );
+      } catch (err) {
+        throw new DataSourceValidationError(err instanceof Error ? err.message : String(err));
+      }
+
+      const columns = await resolveColumnOptions(conn, source.columns);
+      const checkRefs = await loadRefChecker(conn, source.columns);
+      const calculate = createEntryCalculationWriter(source.columns);
+
+      const prepared = rows.map((row, i) => {
+        try {
+          const period = normalizeEntryPeriod(source.periodGrain, row.year, row.quarter);
+          const cells = validateEntryValues(columns, row.values ?? {}, { allowIncomplete });
+          checkRefs(cells);
+          return {
+            id: row.id === undefined || row.id === null ? undefined : Number(row.id),
+            year: period.year,
+            quarter: period.quarter,
+            valuesJson: JSON.stringify(cells),
+            calculatedValues: calculate(cells),
+            note: row.note?.trim() || null,
+            isIncomplete: isEntryComplete(columns, cells) ? 0 : 1,
+          };
+        } catch (err) {
+          if (err instanceof DataSourceValidationError) {
+            throw new DataSourceValidationError(`Row ${i + 1}: ${err.message}`);
+          }
+          throw err;
+        }
+      });
 
       for (const row of prepared) {
         if (row.id === undefined) continue;
         await conn.query<ResultSetHeader>(
           `UPDATE data_source_entry
-              SET year = ?, quarter = ?, values_json = ?, note = ?, is_incomplete = ?
+              SET year = ?, quarter = ?, values_json = ?, calculated_values = ?, note = ?, is_incomplete = ?
             WHERE id = ? AND data_source_id = ?`,
-          [row.year, row.quarter, row.valuesJson, row.note, row.isIncomplete, row.id, params.id],
+          [row.year, row.quarter, row.valuesJson, row.calculatedValues, row.note, row.isIncomplete, row.id, params.id],
         );
       }
 
@@ -142,7 +149,7 @@ export async function PUT(
       if (fresh.length > 0) {
         await conn.query<ResultSetHeader>(
           `INSERT INTO data_source_entry
-             (data_source_id, year, quarter, values_json, note, is_incomplete, recorded_by)
+             (data_source_id, year, quarter, values_json, calculated_values, note, is_incomplete, recorded_by)
            VALUES ?`,
           [
             fresh.map((row) => [
@@ -150,6 +157,7 @@ export async function PUT(
               row.year,
               row.quarter,
               row.valuesJson,
+              row.calculatedValues,
               row.note,
               row.isIncomplete,
               actor.facultyId,
@@ -165,7 +173,7 @@ export async function PUT(
         );
       }
 
-      await feedFromDataSource(conn, Number(params.id));
+      await feedFromDataSource(conn, source.id);
       await conn.commit();
       return NextResponse.json({
         updated: plan.update.length,

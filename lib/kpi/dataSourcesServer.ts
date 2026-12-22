@@ -16,6 +16,11 @@ import { sourceManagerAccess, DataSourceValidationError } from "@/lib/kpi/dataSo
 import { actorErrorResponse } from "@/lib/auth/errors";
 import { validateMappings } from "@/lib/kpi/dataSourceFilters";
 import { loadAcademicCatalog } from "@/lib/kpi/academicCatalogServer";
+import {
+  createEntryCalculator,
+  createEntryCalculationReader,
+  type StoredCalculations,
+} from "@/lib/kpi/calculatedColumns";
 
 type Db = Pool | PoolConnection;
 
@@ -88,7 +93,8 @@ export function mapColumnRow(row: RowDataPacket): DataSourceColumn {
 
 export const ENTRY_SELECT = `
   e.id, e.data_source_id AS dataSourceId, e.year, e.quarter,
-  e.values_json AS valuesJson, e.note, e.is_incomplete AS isIncomplete,
+  e.values_json AS valuesJson, e.calculated_values AS calculatedValues,
+  e.note, e.is_incomplete AS isIncomplete,
   e.recorded_by AS recordedBy,
   e.created_at AS createdAt, e.updated_at AS updatedAt,
   f.name AS recordedByName
@@ -99,20 +105,37 @@ export const ENTRY_FROM = `
   LEFT JOIN faculty f ON f.id = e.recorded_by
 `;
 
-export function mapEntryRow(row: RowDataPacket): DataSourceEntry {
-  return {
+export function createEntryCellReader(columns: DataSourceColumn[]) {
+  const read = createEntryCalculationReader(columns);
+  return (row: RowDataPacket) => read(
+    parseJsonColumn(row.valuesJson, {}),
+    parseJsonColumn<StoredCalculations | null>(row.calculatedValues, null),
+  );
+}
+
+export function createEntryCalculationWriter(columns: DataSourceColumn[]) {
+  const calculate = createEntryCalculator(columns);
+  return (values: DataSourceEntry["values"]) => {
+    const stored = calculate(values);
+    return stored === null ? null : JSON.stringify(stored);
+  };
+}
+
+export function createEntryRowMapper(columns: DataSourceColumn[]) {
+  const readCells = createEntryCellReader(columns);
+  return (row: RowDataPacket): DataSourceEntry => ({
     id: Number(row.id),
     dataSourceId: Number(row.dataSourceId),
     year: Number(row.year),
     quarter: row.quarter == null ? null : Number(row.quarter),
-    values: parseJsonColumn(row.valuesJson, {}),
+    ...readCells(row),
     note: row.note ?? null,
     isIncomplete: !!row.isIncomplete,
     recordedBy: row.recordedBy ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     recordedByName: row.recordedByName ?? undefined,
-  };
+  });
 }
 
 /** Serialize source changes that can affect the calculated values fed to KPIs. */
@@ -389,13 +412,6 @@ export async function foreignFedTargets(
   });
 }
 
-/** Links on this source whose mappings no longer validate against its current
- *  columns *and* whose KPI or metric belongs to a committee outside `ownCommitteeIds`
- *  (an unassigned target counts as outside). Run inside the columns transaction,
- *  after the writes, so it sees the columns as they are about to be committed.
- *
- *  Re-uses validateMappings — the same check saving a link applies — so any
- *  breakage counts: a deleted column, a changed type, a removed choice. */
 /** The committee a link target belongs to: a metric's own committee, else its
  *  KPI's — the same choice foreignLinksBrokenByColumns makes. `null` when the
  *  target exists but is unassigned; `undefined` when there is no such target. */
@@ -416,6 +432,35 @@ export async function linkTargetCommittee(
   return (rows[0].committeeId as string | null) ?? null;
 }
 
+export async function rejectMappedCalculatedColumnRemoval(
+  db: Db,
+  dataSourceId: number,
+  removed: ReadonlyMap<string, string>,
+) {
+  if (removed.size === 0) return;
+  const [links] = await db.query<RowDataPacket[]>(
+    "SELECT mappings FROM data_source_link WHERE data_source_id = ?",
+    [dataSourceId],
+  );
+  for (const link of links) {
+    for (const mapping of parseJsonColumn<DataSourceLinkMapping[]>(link.mappings, [])) {
+      const keys = [
+        mapping.columnKey, mapping.numeratorColumnKey, mapping.distinctColumnKey,
+        ...(mapping.filters ?? []).map((filter) => filter.field),
+        ...(mapping.numeratorFilters ?? []).map((filter) => filter.field),
+      ];
+      for (const key of keys) {
+        const label = key && removed.get(key);
+        if (label) {
+          throw new DataSourceValidationError(`"${label}" is used in a KPI or sub-KPI mapping. Remove it from the mapping before deleting the column.`);
+        }
+      }
+    }
+  }
+}
+
+/** Check the new shape for broken mappings to other committees' KPIs.
+ *  Runs after writing the columns in the same transaction. */
 export async function foreignLinksBrokenByColumns(
   db: Db,
   dataSourceId: number | string,
