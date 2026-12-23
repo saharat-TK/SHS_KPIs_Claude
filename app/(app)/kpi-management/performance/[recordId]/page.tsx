@@ -55,6 +55,7 @@ import {
   percentOfTarget,
   HEALTH_TONE,
 } from "@/lib/kpi/progress";
+import { compareKpiRanking } from "@/lib/kpi/ranking";
 import { formatDate, formatNumber, cn } from "@/lib/utils";
 import { KPI_TYPES, type PerformanceStatus } from "@/lib/types";
 import { PerfKpiDetailDrawer } from "./kpis/[perfKpiId]/PerfKpiDetail";
@@ -77,7 +78,7 @@ const FALLBACK_TYPE_LABELS = new Map<string, string>(
 // Every column but KPI Name reads one step quieter: 90% of the table's
 // body-sm (16.25px). Badges carry their own size and are unaffected.
 const SECONDARY_CELL = "text-[14.625px]";
-type SortKey = "name" | "type" | "annualTarget" | "currentProgress" | "approvalLock";
+type SortKey = "ranking" | "name" | "type" | "annualTarget" | "currentProgress" | "approvalLock";
 type SortState = { key: SortKey; dir: "asc" | "desc" };
 
 export default function PerformanceRecordPage() {
@@ -151,8 +152,8 @@ function PerformanceRecordDetail() {
   const [selectedKpiType, setSelectedKpiType] = useState<string>("strategic");
   const [committeeFilter, setCommitteeFilter] = useState<string>("all");
   const [committeeQuery, setCommitteeQuery] = useState("");
-  // Rows start sorted by KPI name; a header click changes it.
-  const [sort, setSort] = useState<SortState | null>({ key: "name", dir: "asc" });
+  // Rows start sorted by No. (natural A–Z, unranked last); a header click changes it.
+  const [sort, setSort] = useState<SortState | null>({ key: "ranking", dir: "asc" });
   // Clicking a KPI row opens its full editable detail in a right-side drawer
   // instead of navigating away.
   const [selectedKpiId, setSelectedKpiId] = useState<number | null>(null);
@@ -357,8 +358,14 @@ function PerformanceRecordDetail() {
   const sortedRows = useMemo(() => {
     if (!sort) return rows;
 
+    if (sort.key === "ranking") {
+      return [...rows].sort((left, right) => compareKpiRanking(left, right, sort.dir));
+    }
+
     const valueFor = (kpi: (typeof rows)[number]): string | number | null => {
       switch (sort.key) {
+        case "ranking":
+          return kpi.rankingCode ?? null;
         case "name":
           return kpi.name;
         case "type":
@@ -640,6 +647,7 @@ function PerformanceRecordDetail() {
           ) : (
             <Table>
               <colgroup>
+                <col style={{ width: "76px", minWidth: "68px" }} />
                 <col style={{ width: "32%", minWidth: "280px" }} />
                 <col />
                 <col />
@@ -652,6 +660,14 @@ function PerformanceRecordDetail() {
               </colgroup>
               <thead>
                 <tr>
+                  <Th
+                    sortable
+                    sortDir={sort?.key === "ranking" ? sort.dir : null}
+                    onSort={() => toggleSort("ranking")}
+                    className="whitespace-nowrap"
+                  >
+                    No.
+                  </Th>
                   <Th
                     sortable
                     sortDir={sort?.key === "name" ? sort.dir : null}
@@ -716,6 +732,13 @@ function PerformanceRecordDetail() {
                       : null;
                   return (
                     <Tr key={k.id} onClick={() => setSelectedKpiId(k.id)}>
+                      <Td className={cn(SECONDARY_CELL, "font-mono whitespace-nowrap")}>
+                        {k.rankingCode ? (
+                          k.rankingCode
+                        ) : (
+                          <span className="text-caption-sm text-mute">—</span>
+                        )}
+                      </Td>
                       <Td className="text-[15px] font-medium">{k.name}</Td>
                       <Td align="center" className={SECONDARY_CELL}>
                         <Badge tone={TYPE_TONE[k.kpiType] ?? "neutral"}>

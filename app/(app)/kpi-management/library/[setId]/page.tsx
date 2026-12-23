@@ -53,6 +53,7 @@ import { describeKpiDeletion } from "@/lib/kpi/deletion";
 import { parseKpiTarget } from "@/lib/kpi/kpiBatch";
 import {
   buildKpiRankingCode,
+  compareKpiRanking,
   findDuplicateRankingKpi,
   nextRankingNumber,
   parseRankingNumber,
@@ -78,7 +79,7 @@ const TYPE_TONE: Record<string, "primary" | "info" | "neutral"> = {
 const FALLBACK_TYPE_LABELS = new Map<string, string>(
   KPI_TYPES.map((type) => [type.id, type.label]),
 );
-type SortKey = "name" | "type";
+type SortKey = "ranking" | "name" | "type";
 type SortState = { key: SortKey; dir: "asc" | "desc" };
 
 export default function SetDetailPage() {
@@ -109,7 +110,7 @@ function SetDetail() {
   const [cat, setCat] = useState<string>("all");
   const [selectedKpiType, setSelectedKpiType] = useState<string>("strategic");
   const [committeeFilter, setCommitteeFilter] = useState<string>("all");
-  const [sort, setSort] = useState<SortState | null>(null);
+  const [sort, setSort] = useState<SortState | null>({ key: "ranking", dir: "asc" });
   const [showCreate, setShowCreate] = useState(false);
   // Clicking a KPI row opens its editor in a right-side drawer, the same way
   // the performance record page opens its KPIs.
@@ -200,6 +201,10 @@ function SetDetail() {
   );
   const sortedRows = useMemo(() => {
     if (!sort) return rows;
+
+    if (sort.key === "ranking") {
+      return [...rows].sort((left, right) => compareKpiRanking(left, right, sort.dir));
+    }
 
     const valueFor = (kpi: (typeof rows)[number]): string | number => {
       if (sort.key === "name") return kpi.name;
@@ -429,6 +434,14 @@ function SetDetail() {
                 <tr>
                   <Th
                     sortable
+                    sortDir={sort?.key === "ranking" ? sort.dir : null}
+                    onSort={() => toggleSort("ranking")}
+                    className="w-[72px] whitespace-nowrap"
+                  >
+                    No.
+                  </Th>
+                  <Th
+                    sortable
                     sortDir={sort?.key === "name" ? sort.dir : null}
                     onSort={() => toggleSort("name")}
                   >
@@ -450,6 +463,13 @@ function SetDetail() {
               <tbody>
                 {sortedRows.map((k) => (
                   <Tr key={k.id} onClick={() => setSelectedKpiId(k.id)}>
+                    <Td className="w-[72px] font-mono whitespace-nowrap">
+                      {k.rankingCode ? (
+                        k.rankingCode
+                      ) : (
+                        <span className="text-caption-sm text-mute">—</span>
+                      )}
+                    </Td>
                     <Td className="font-medium">
                       <span className="inline-flex items-center gap-xs">
                         {k.name}
