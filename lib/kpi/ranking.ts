@@ -274,3 +274,35 @@ export function findDuplicateRankingKpi<T extends { id: number; rankingCode?: st
     ) ?? null
   );
 }
+
+/**
+ * Natural alphanumeric comparator for KPI ranking codes (e.g. K1-1 < K1-2 <
+ * K1-9 < K1-10 < K2-1 < O1-1 < R1-1). Unranked KPIs always sort to the
+ * bottom regardless of direction, and ties (including unranked rows) break
+ * A–Z by KPI name.
+ */
+export function compareKpiRanking(
+  left: { rankingCode?: string | null; name: string },
+  right: { rankingCode?: string | null; name: string },
+  dir: "asc" | "desc" = "asc",
+): number {
+  const leftCode = (left.rankingCode ?? "").trim() || null;
+  const rightCode = (right.rankingCode ?? "").trim() || null;
+
+  const byName = () =>
+    left.name.localeCompare(right.name, undefined, {
+      sensitivity: "base",
+      numeric: true,
+    });
+
+  if (leftCode == null && rightCode == null) return byName();
+  if (leftCode == null) return 1;
+  if (rightCode == null) return -1;
+
+  const cmp = leftCode.localeCompare(rightCode, undefined, {
+    sensitivity: "base",
+    numeric: true,
+  });
+  if (cmp === 0) return byName();
+  return dir === "asc" ? cmp : -cmp;
+}

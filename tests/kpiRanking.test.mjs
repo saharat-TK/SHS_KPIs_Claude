@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildKpiRankingCode,
+  compareKpiRanking,
   extractCategoryNumber,
   findDuplicateRankingKpi,
   kpiTypeRankingPrefix,
@@ -244,4 +245,56 @@ test("nextRankingNumber and findDuplicateRankingKpi respect scope and exclusion"
   assert.equal(findDuplicateRankingKpi(existing, "k1-1")?.id, 1);
   assert.equal(findDuplicateRankingKpi(existing, "K1-1", 1), null);
   assert.equal(findDuplicateRankingKpi(existing, "K1-9"), null);
+});
+
+test("compareKpiRanking uses natural alphanumeric order, pins unranked last, and breaks ties by name", () => {
+  const rows = [
+    { name: "Zeta unranked", rankingCode: null },
+    { name: "Routine one", rankingCode: "R1-1" },
+    { name: "Alpha unranked", rankingCode: "   " },
+    { name: "Ten", rankingCode: "K1-10" },
+    { name: "Two B", rankingCode: "K1-2" },
+    { name: "Two A", rankingCode: "K1-2" },
+    { name: "Blank unranked", rankingCode: "" },
+    { name: "Nine", rankingCode: "K1-9" },
+    { name: "Operational one", rankingCode: "O1-1" },
+    { name: "One", rankingCode: "K1-1" },
+    { name: "Cat two", rankingCode: "K2-1" },
+  ];
+
+  const asc = [...rows].sort((a, b) => compareKpiRanking(a, b, "asc"));
+  assert.deepEqual(
+    asc.map((r) => `${r.rankingCode?.trim() || "—"}:${r.name}`),
+    [
+      "K1-1:One",
+      "K1-2:Two A",
+      "K1-2:Two B",
+      "K1-9:Nine",
+      "K1-10:Ten",
+      "K2-1:Cat two",
+      "O1-1:Operational one",
+      "R1-1:Routine one",
+      "—:Alpha unranked",
+      "—:Blank unranked",
+      "—:Zeta unranked",
+    ],
+  );
+
+  const desc = [...rows].sort((a, b) => compareKpiRanking(a, b, "desc"));
+  assert.deepEqual(
+    desc.map((r) => `${r.rankingCode?.trim() || "—"}:${r.name}`),
+    [
+      "R1-1:Routine one",
+      "O1-1:Operational one",
+      "K2-1:Cat two",
+      "K1-10:Ten",
+      "K1-9:Nine",
+      "K1-2:Two A",
+      "K1-2:Two B",
+      "K1-1:One",
+      "—:Alpha unranked",
+      "—:Blank unranked",
+      "—:Zeta unranked",
+    ],
+  );
 });
