@@ -23,6 +23,7 @@ import {
 import { loadEdpexCatalog } from "@/lib/kpi/edpexServer";
 import { requirePermission, actorErrorResponse } from "@/lib/auth/session";
 import { syncInheritedMetricTargetsForKpi } from "@/lib/kpi/targetInheritance";
+import { normaliseKpiRanking, type RankingCategoryLike } from "@/lib/kpi/ranking";
 import { syncActiveRecordsForSet } from "@/lib/kpi/performance";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ async function loadBatchLookups(setId: number): Promise<KpiBatchLookups> {
   const [[kpiTypes], [categories], [committees], [units]] = await Promise.all([
     pool.query<RowDataPacket[]>("SELECT id, kpi_type_name AS label FROM kpi_type"),
     pool.query<RowDataPacket[]>(
-      "SELECT id, kpi_type AS kpiType, name AS label FROM kpi_categories WHERE set_id = ?",
+      "SELECT id, kpi_type AS kpiType, name AS label, sort_order AS sortOrder FROM kpi_categories WHERE set_id = ? ORDER BY sort_order, id",
       [setId],
     ),
     pool.query<RowDataPacket[]>("SELECT id, name FROM committees"),
@@ -189,7 +190,7 @@ export async function PATCH(req: NextRequest) {
     // Every KPI must belong to this set; their current 5-year targets tell us
     // which ones need sub-KPI target inheritance re-run.
     const [owned] = await pool.query<RowDataPacket[]>(
-      "SELECT id, five_year_target AS fiveYearTarget, unit FROM library_kpi WHERE set_id = ? AND id IN (?)",
+      "SELECT id, five_year_target AS fiveYearTarget, unit, ranking_number AS rankingNumber FROM library_kpi WHERE set_id = ? AND id IN (?)",
       [setId, ids],
     );
     if (owned.length !== ids.length) {
@@ -200,6 +201,9 @@ export async function PATCH(req: NextRequest) {
     }
     const priorFiveYear = new Map(
       owned.map((r) => [Number(r.id), r.fiveYearTarget == null ? null : Number(r.fiveYearTarget)]),
+    );
+    const priorRankingNumber = new Map(
+      owned.map((r) => [Number(r.id), r.rankingNumber == null ? null : Number(r.rankingNumber)]),
     );
 
     const base = await loadBatchLookups(setId);
@@ -229,18 +233,37 @@ export async function PATCH(req: NextRequest) {
       for (const [i, row] of rows.entries()) {
         const kpiId = ids[i];
         const input = toKpiCreateInput(row, lookups);
+        const ranking = normaliseKpiRanking({
+          kpiType: input.kpiType,
+          categoryId: input.categoryId,
+          routineCategoryId: input.routineCategoryId,
+          rankingNumber: priorRankingNumber.get(kpiId) ?? null,
+          categories: lookups.categories as RankingCategoryLike[],
+          kpiTypes: lookups.kpiTypes,
+          clearIfUncategorised: true,
+        });
+        const ranked = ranking.ok
+          ? ranking.value
+          : {
+              categoryId: input.categoryId,
+              routineCategoryId: input.routineCategoryId,
+              rankingCode: null,
+              rankingNumber: null,
+            };
         // is_draft is deliberately not written: see the doc comment above.
         // Nor is description: the grid does not show it, so it is left as is.
         await conn.query(
           `UPDATE library_kpi
               SET name = ?, kpi_type = ?, category_id = ?,
-                  routine_category_id = ?, committee_id = ?, edpex_topic_id = ?,
+                  routine_category_id = ?, ranking_code = ?, ranking_number = ?,
+                  committee_id = ?, edpex_topic_id = ?,
                   edpex_area_id = ?, edpex_indicator_code = ?, unit = ?,
                   five_year_target = ?
             WHERE id = ? AND set_id = ?`,
           [
-            input.name, input.kpiType, input.categoryId,
-            input.routineCategoryId, input.committeeId, input.edpexTopicId,
+            input.name, input.kpiType, ranked.categoryId,
+            ranked.routineCategoryId, ranked.rankingCode, ranked.rankingNumber,
+            input.committeeId, input.edpexTopicId,
             input.edpexAreaId, input.edpexIndicatorCode, input.unit,
             input.fiveYearTarget,
             kpiId, setId,

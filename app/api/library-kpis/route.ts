@@ -4,10 +4,12 @@ import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { LIBRARY_KPI_FIELDS, toLibraryKpiRow } from "@/lib/kpi/fields";
 import {
   LIBRARY_KPI_INSERT_COLUMNS,
+  LIBRARY_KPI_INSERT_PLACEHOLDERS,
   libraryKpiInsertValues,
 } from "@/lib/kpi/libraryKpiInsert";
 import { isCalculationType } from "@/lib/types";
 import { normaliseEdpex } from "@/lib/kpi/edpex";
+import { normaliseKpiRanking, type RankingCategoryLike, type RankingKpiTypeLike } from "@/lib/kpi/ranking";
 import { validateAnnualTargets, type TargetInput } from "@/lib/kpi/targets";
 import { loadEdpexCatalog } from "@/lib/kpi/edpexServer";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
@@ -86,6 +88,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: edpex.error }, { status: 400 });
     }
 
+    const [catRows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, kpi_type AS kpiType, name AS label, sort_order AS sortOrder
+         FROM kpi_categories WHERE set_id = ? ORDER BY sort_order, id`,
+      [b.setId],
+    );
+    const [typeRows] = await pool.query<RowDataPacket[]>(
+      "SELECT id, kpi_type_name AS kpiTypeName FROM kpi_type",
+    );
+    const ranking = normaliseKpiRanking({
+      kpiType: b.kpiType || "operational",
+      categoryId: b.categoryId,
+      routineCategoryId: b.routineCategoryId,
+      rankingNumber: b.rankingNumber,
+      categories: catRows as RankingCategoryLike[],
+      kpiTypes: typeRows as RankingKpiTypeLike[],
+    });
+    if (!ranking.ok) {
+      return NextResponse.json({ error: ranking.error }, { status: 400 });
+    }
+
     // Optional targets: the same checks as the KPI editor's targets PUT.
     const fiveYearTarget = b.fiveYearTarget == null ? null : Number(b.fiveYearTarget);
     if (fiveYearTarget != null && (Number.isNaN(fiveYearTarget) || fiveYearTarget < 0)) {
@@ -118,10 +140,10 @@ export async function POST(req: NextRequest) {
 
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO library_kpi (${LIBRARY_KPI_INSERT_COLUMNS})
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (${LIBRARY_KPI_INSERT_PLACEHOLDERS})`,
         libraryKpiInsertValues(
           Number(b.setId),
-          { ...b, ...edpex.value, fiveYearTarget },
+          { ...b, ...edpex.value, ...ranking.value, fiveYearTarget },
           sortOrder,
         ),
       );

@@ -370,6 +370,10 @@ export interface LibraryKpi {
    *  with edpexAreaId when both are set. */
   edpexIndicatorCode?: string | null;
   kpiType: KpiType;
+  /** Auto-generated indicator ranking code (e.g. "K1-1", "O2-3", "R1-1"). */
+  rankingCode?: string | null;
+  /** User-input ranking number within the KPI's type and category (e.g. 1). */
+  rankingNumber?: number | null;
   dataCollectMethod: string | null;
   collectionPeriod: CollectionPeriod;
   dataSourceUrl: string | null;

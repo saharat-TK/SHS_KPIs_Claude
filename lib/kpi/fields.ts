@@ -8,7 +8,8 @@ export const LIBRARY_KPI_FIELDS = `
   k.routine_category_id AS routineCategoryId,
   k.edpex_topic_id AS edpexTopicId, k.edpex_area_id AS edpexAreaId,
   k.edpex_indicator_code AS edpexIndicatorCode,
-  k.kpi_type AS kpiType, k.data_collect_method AS dataCollectMethod,
+  k.kpi_type AS kpiType, k.ranking_code AS rankingCode, k.ranking_number AS rankingNumber,
+  k.data_collect_method AS dataCollectMethod,
   k.collection_period AS collectionPeriod, k.data_source_url AS dataSourceUrl,
   k.committee_id AS committeeId, k.person_in_charge_id AS personInChargeId,
   k.weight, k.unit, k.five_year_target AS fiveYearTarget,
@@ -23,8 +24,15 @@ export const LIBRARY_KPI_FIELDS = `
 
 /** MySQL returns TINYINT(1) as 0/1; LibraryKpi.isDraft is a boolean. Apply to
  *  every row selected with LIBRARY_KPI_FIELDS before it leaves a route. */
-export function toLibraryKpiRow<T extends object>(row: T): T & { isDraft: boolean } {
-  return { ...row, isDraft: Boolean((row as { isDraft?: unknown }).isDraft) };
+export function toLibraryKpiRow<T extends object>(
+  row: T,
+): T & { isDraft: boolean; rankingNumber: number | null } {
+  const r = row as { isDraft?: unknown; rankingNumber?: unknown };
+  return {
+    ...row,
+    isDraft: Boolean(r.isDraft),
+    rankingNumber: r.rankingNumber == null ? null : Number(r.rankingNumber),
+  };
 }
 
 export const LIBRARY_METRIC_FIELDS = `
@@ -44,7 +52,8 @@ export const PERF_KPI_FIELDS = `
   k.category_id AS categoryId, k.routine_category_id AS routineCategoryId,
   k.edpex_topic_id AS edpexTopicId, k.edpex_area_id AS edpexAreaId,
   k.edpex_indicator_code AS edpexIndicatorCode,
-  k.kpi_type AS kpiType, k.data_collect_method AS dataCollectMethod,
+  k.kpi_type AS kpiType, k.ranking_code AS rankingCode, k.ranking_number AS rankingNumber,
+  k.data_collect_method AS dataCollectMethod,
   k.collection_period AS collectionPeriod, k.data_source_url AS dataSourceUrl,
   k.committee_id AS committeeId, k.person_in_charge_id AS personInChargeId,
   k.weight, k.unit, k.five_year_target AS fiveYearTarget,

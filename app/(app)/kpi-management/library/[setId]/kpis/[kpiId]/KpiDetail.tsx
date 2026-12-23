@@ -24,6 +24,7 @@ import { Icon } from "@/components/ui/Icon";
 import { useBreadcrumbLabel } from "@/components/shell/BreadcrumbLabels";
 import {
   useLibraryKpi,
+  useLibraryKpis,
   useStrategicSet,
   useKpiCategories,
   useKpiTypes,
@@ -53,7 +54,13 @@ import {
 import { formatNumber } from "@/lib/utils";
 import { unitNeedsDivisor, DEFAULT_THRESHOLDS } from "@/lib/kpi/progress";
 import { weightSumWarning } from "@/lib/kpi/weight";
-import { categoriesOfType } from "@/lib/kpi/categories";
+import { categoriesOfType, categoryTaxonomyForKpiType } from "@/lib/kpi/categories";
+import {
+  buildKpiRankingCode,
+  findDuplicateRankingKpi,
+  nextRankingNumber,
+  parseRankingNumber,
+} from "@/lib/kpi/ranking";
 import { edpexCode } from "@/lib/kpi/edpex";
 import { personsForCommittee } from "@/lib/kpi/committee";
 import { useT, type TFunction } from "@/lib/i18n/useT";
@@ -145,6 +152,7 @@ type Draft = {
   edpexAreaId: string;
   edpexIndicatorCode: string;
   kpiType: KpiType;
+  rankingNumber: string;
   dataCollectMethod: string;
   collectionPeriod: CollectionPeriod;
   dataSourceUrl: string;
@@ -175,6 +183,7 @@ function draftOf(k: LibraryKpi): Draft {
     edpexAreaId: k.edpexAreaId ?? "",
     edpexIndicatorCode: k.edpexIndicatorCode ?? "",
     kpiType: k.kpiType,
+    rankingNumber: k.rankingNumber == null ? "" : String(k.rankingNumber),
     dataCollectMethod: k.dataCollectMethod ?? "",
     collectionPeriod: k.collectionPeriod,
     dataSourceUrl: k.dataSourceUrl ?? "",
@@ -240,6 +249,7 @@ export function KpiDetailBody({
   // Stand the query down as soon as the delete is in flight — otherwise it
   // refetches the row being deleted while this page unmounts.
   const kpiQ = useLibraryKpi(kpiId, { enabled: !del.isPending && !del.isSuccess });
+  const setKpisQ = useLibraryKpis(setId);
   const categoriesQ = useKpiCategories(setId);
   const kpiTypesQ = useKpiTypes();
   const committeesQ = useCommittees();
@@ -325,20 +335,67 @@ export function KpiDetailBody({
       };
     });
 
+  const categories = categoriesQ.data ?? [];
+  // The two independent taxonomies, from the one per-set fetch.
+  const strategicCategories = categoriesOfType(categories, "strategic");
+  const routineCategories = categoriesOfType(categories, "routine");
+  // KPI_TYPES is the offline/loading fallback so the dropdown never renders empty.
+  const kpiTypes =
+    kpiTypesQ.data?.map((t) => ({ id: t.id, label: t.kpiTypeName })) ?? KPI_TYPES;
+  const isRoutine = draft ? categoryTaxonomyForKpiType(draft.kpiType) === "routine" : false;
+  const parsedRank = draft
+    ? parseRankingNumber(draft.rankingNumber)
+    : { ok: true as const, value: null };
+  const generatedRankingCode =
+    draft && parsedRank.ok
+      ? buildKpiRankingCode({
+          kpiType: draft.kpiType,
+          categoryId: isRoutine ? null : draft.categoryId,
+          routineCategoryId: isRoutine ? draft.routineCategoryId : null,
+          rankingNumber: parsedRank.value,
+          categories,
+          kpiTypes: kpiTypesQ.data,
+        })
+      : null;
+  const rankingError = !parsedRank.ok
+    ? t("kpiDetail.rankingInvalidNumberError")
+    : parsedRank.value != null && !generatedRankingCode
+      ? t("kpiDetail.rankingNeedCategoryError")
+      : null;
+  const activeCategoryId = draft
+    ? isRoutine
+      ? draft.routineCategoryId
+      : draft.categoryId
+    : "";
+  const suggestedNext =
+    draft && activeCategoryId
+      ? nextRankingNumber(setKpisQ.data ?? [], {
+          kpiType: draft.kpiType,
+          categoryId: isRoutine ? null : draft.categoryId,
+          routineCategoryId: isRoutine ? draft.routineCategoryId : null,
+          excludeKpiId: kpiId,
+        })
+      : null;
+  const duplicateKpi = generatedRankingCode
+    ? findDuplicateRankingKpi(setKpisQ.data ?? [], generatedRankingCode, kpiId)
+    : null;
+
   const save = () => {
-    if (!draft || capError || varError) return;
+    if (!draft || capError || varError || rankingError) return;
     update.mutate(
       {
         id: kpiId,
         patch: {
           name: draft.name.trim(),
           description: draft.description,
-          categoryId: draft.categoryId || null,
-          routineCategoryId: draft.routineCategoryId || null,
+          categoryId: isRoutine ? null : draft.categoryId || null,
+          routineCategoryId: isRoutine ? draft.routineCategoryId || null : null,
           edpexTopicId: draft.edpexTopicId || null,
           edpexAreaId: draft.edpexAreaId || null,
           edpexIndicatorCode: draft.edpexIndicatorCode.trim() || null,
           kpiType: draft.kpiType,
+          rankingNumber: parsedRank.ok ? parsedRank.value : null,
+          rankingCode: generatedRankingCode,
           dataCollectMethod: draft.dataCollectMethod,
           collectionPeriod: draft.collectionPeriod,
           dataSourceUrl: draft.dataSourceUrl,
@@ -372,14 +429,6 @@ export function KpiDetailBody({
       },
     );
   };
-
-  const categories = categoriesQ.data ?? [];
-  // The two independent taxonomies, from the one per-set fetch.
-  const strategicCategories = categoriesOfType(categories, "strategic");
-  const routineCategories = categoriesOfType(categories, "routine");
-  // KPI_TYPES is the offline/loading fallback so the dropdown never renders empty.
-  const kpiTypes =
-    kpiTypesQ.data?.map((t) => ({ id: t.id, label: t.kpiTypeName })) ?? KPI_TYPES;
   const committees = committeesQ.data ?? [];
   const memberships = membershipsQ.data ?? [];
   const faculty = facultyQ.data ?? [];
@@ -451,7 +500,9 @@ export function KpiDetailBody({
         icon="save"
         // A draft can be saved untouched: that first save is what
         // publishes it, even when the defaults are already right.
-        disabled={(!dirty && !kpiQ.data?.isDraft) || !!capError || !!varError || saving}
+        disabled={
+          (!dirty && !kpiQ.data?.isDraft) || !!capError || !!varError || !!rankingError || saving
+        }
         onClick={save}
       >
         {saving ? t("kpiDetail.saving") : t("kpiDetail.saveChanges")}
@@ -519,9 +570,25 @@ export function KpiDetailBody({
                   <Field label={t("kpiDetail.name")}>
                     <Input value={draft.name} onChange={(e) => set("name", e.target.value)} />
                   </Field>
-                  <Field label={t("kpiDetail.category")}>
+                  <Field label={t("kpiDetail.kpiType")}>
                     <Select
-                      value={draft.categoryId}
+                      value={draft.kpiType}
+                      onChange={(e) => set("kpiType", e.target.value as KpiType)}
+                    >
+                      {kpiTypes.map((kt) => (
+                        <option key={kt.id} value={kt.id}>
+                          {kt.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field
+                    label={t("kpiDetail.category")}
+                    hint={isRoutine ? t("kpiDetail.rankingCategoryDisabledHint") : undefined}
+                  >
+                    <Select
+                      value={isRoutine ? "" : draft.categoryId}
+                      disabled={isRoutine}
                       onChange={(e) => set("categoryId", e.target.value)}
                     >
                       <option value="">{t("kpiDetail.uncategorised")}</option>
@@ -535,13 +602,16 @@ export function KpiDetailBody({
                   <Field
                     label={t("kpiDetail.routineCategory")}
                     hint={
-                      routineCategories.length === 0
-                        ? t("kpiDetail.noRoutineCategories")
-                        : undefined
+                      !isRoutine
+                        ? t("kpiDetail.rankingRoutineDisabledHint")
+                        : routineCategories.length === 0
+                          ? t("kpiDetail.noRoutineCategories")
+                          : undefined
                     }
                   >
                     <Select
-                      value={draft.routineCategoryId}
+                      value={isRoutine ? draft.routineCategoryId : ""}
+                      disabled={!isRoutine}
                       onChange={(e) => set("routineCategoryId", e.target.value)}
                     >
                       <option value="">{t("kpiDetail.uncategorised")}</option>
@@ -552,17 +622,55 @@ export function KpiDetailBody({
                       ))}
                     </Select>
                   </Field>
-                  <Field label={t("kpiDetail.kpiType")}>
-                    <Select
-                      value={draft.kpiType}
-                      onChange={(e) => set("kpiType", e.target.value as KpiType)}
-                    >
-                      {kpiTypes.map((kt) => (
-                        <option key={kt.id} value={kt.id}>
-                          {kt.label}
-                        </option>
-                      ))}
-                    </Select>
+                  <Field
+                    label={t("kpiDetail.rankingNumber")}
+                    hint={
+                      suggestedNext
+                        ? t("kpiDetail.rankingNextHint", { next: suggestedNext })
+                        : undefined
+                    }
+                  >
+                    <Input
+                      type="number"
+                      min={1}
+                      step={1}
+                      inputMode="numeric"
+                      value={draft.rankingNumber}
+                      placeholder={
+                        suggestedNext
+                          ? String(suggestedNext)
+                          : t("kpiDetail.rankingNumberPlaceholder")
+                      }
+                      onChange={(e) => set("rankingNumber", e.target.value)}
+                    />
+                    {rankingError && (
+                      <p role="alert" className="text-caption-sm text-error">
+                        {rankingError}
+                      </p>
+                    )}
+                  </Field>
+                  <Field
+                    label={t("kpiDetail.rankingCode")}
+                    hint={
+                      generatedRankingCode
+                        ? t("kpiDetail.rankingCodeHint")
+                        : t("kpiDetail.rankingSelectCategoryHint")
+                    }
+                  >
+                    <Input
+                      value={generatedRankingCode ?? ""}
+                      readOnly
+                      placeholder={t("kpiDetail.rankingCodePlaceholder")}
+                      className="font-mono bg-surface-soft text-on-surface"
+                    />
+                    {duplicateKpi && generatedRankingCode && (
+                      <p className="text-caption-sm text-warning mt-tiny">
+                        {t("kpiDetail.rankingDuplicateWarning", {
+                          code: generatedRankingCode,
+                          name: duplicateKpi.name,
+                        })}
+                      </p>
+                    )}
                   </Field>
                   <Field label={t("kpiDetail.collectionPeriod")}>
                     <Select

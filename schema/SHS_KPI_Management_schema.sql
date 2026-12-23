@@ -164,6 +164,8 @@ CREATE TABLE library_kpi (
   edpex_area_id       VARCHAR(20)  NULL,                    -- FK -> edpex_area.id  (area within it, e.g. "7.1ข"); must belong to edpex_topic_id
   edpex_indicator_code VARCHAR(30) NULL,                    -- the KPI's row in the EdPEx SAR ("7.1ข-4"); free text, starts with edpex_area_id when both are set
   kpi_type            VARCHAR(20)  NOT NULL,                -- FK -> kpi_type.id
+  ranking_code        VARCHAR(30)  NULL,                    -- auto-generated indicator code, e.g. "K1-1", "O2-3", "R1-1"
+  ranking_number      INT UNSIGNED NULL,                    -- user-input ranking number within type + category, e.g. 1
   data_collect_method VARCHAR(500) NULL,                    -- "Data collecting method"
   collection_period   ENUM('Q1','Q2','Q3','Q4','every_quarter') NOT NULL,
   data_source_url     VARCHAR(1000) NULL,                   -- "Data source (link url)"
@@ -317,6 +319,8 @@ CREATE TABLE perf_kpi (
   edpex_area_id       VARCHAR(20)  NULL,                   -- mirrors edpex_area.id; no FK, same reason
   edpex_indicator_code VARCHAR(30) NULL,                   -- mirrors library_kpi.edpex_indicator_code
   kpi_type            VARCHAR(20)  NOT NULL,               -- mirrors kpi_type.id; no FK, same reason
+  ranking_code        VARCHAR(30)  NULL,                   -- mirrors library_kpi.ranking_code
+  ranking_number      INT UNSIGNED NULL,                   -- mirrors library_kpi.ranking_number
   data_collect_method VARCHAR(500) NULL,
   collection_period   ENUM('Q1','Q2','Q3','Q4','every_quarter') NOT NULL,
   data_source_url     VARCHAR(1000) NULL,

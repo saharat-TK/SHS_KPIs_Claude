@@ -129,16 +129,18 @@ async function cloneKpis(
       `INSERT INTO library_kpi
          (set_id, name, description, category_id, routine_category_id,
           edpex_topic_id, edpex_area_id, edpex_indicator_code, kpi_type,
+          ranking_code, ranking_number,
           data_collect_method,
           collection_period, data_source_url, committee_id, person_in_charge_id,
           weight, unit, five_year_target, calculation_type, calculation_logic,
           formula_id, threshold_green, threshold_amber, sort_order, is_draft)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         newSetId, k.name, k.description, mapCat(k.category_id),
         mapCat(k.routine_category_id),
         // EdPEx topics/areas are global, not per set — copied without a remap.
         k.edpex_topic_id, k.edpex_area_id, k.edpex_indicator_code, k.kpi_type,
+        k.ranking_code, k.ranking_number,
         k.data_collect_method, k.collection_period, k.data_source_url,
         k.committee_id, k.person_in_charge_id, k.weight, k.unit,
         k.five_year_target, k.calculation_type, k.calculation_logic,
