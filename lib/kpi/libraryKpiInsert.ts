@@ -10,11 +10,16 @@ import { DEFAULT_THRESHOLDS } from "@/lib/kpi/progress";
 export const LIBRARY_KPI_INSERT_COLUMNS = `
   set_id, name, description, category_id, routine_category_id,
   edpex_topic_id, edpex_area_id, edpex_indicator_code, kpi_type,
+  ranking_code, ranking_number,
   data_collect_method,
   collection_period, data_source_url, committee_id, person_in_charge_id,
   weight, unit, five_year_target, calculation_type, calculation_logic,
   formula_id, threshold_green, threshold_amber, sort_order, is_draft
 `;
+
+export const LIBRARY_KPI_INSERT_PLACEHOLDERS = LIBRARY_KPI_INSERT_COLUMNS.split(",")
+  .map(() => "?")
+  .join(",");
 
 export interface LibraryKpiInsertInput {
   name: string;
@@ -27,6 +32,8 @@ export interface LibraryKpiInsertInput {
   edpexAreaId?: string | null;
   edpexIndicatorCode?: string | null;
   kpiType?: string | null;
+  rankingCode?: string | null;
+  rankingNumber?: number | null;
   dataCollectMethod?: string | null;
   collectionPeriod?: string | null;
   dataSourceUrl?: string | null;
@@ -58,6 +65,8 @@ export function libraryKpiInsertValues(
     b.edpexAreaId || null,
     b.edpexIndicatorCode?.trim() || null,
     b.kpiType || "operational",
+    b.rankingCode?.trim() || null,
+    b.rankingNumber ?? null,
     b.dataCollectMethod?.trim() || null,
     b.collectionPeriod || "every_quarter",
     b.dataSourceUrl?.trim() || null,

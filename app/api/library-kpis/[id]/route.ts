@@ -11,6 +11,11 @@ import { syncInheritedMetricTargetsForKpi } from "@/lib/kpi/targetInheritance";
 import { isCalculationType } from "@/lib/types";
 import { edpexAreaFitsTopic, normaliseEdpex } from "@/lib/kpi/edpex";
 import { loadEdpexCatalog } from "@/lib/kpi/edpexServer";
+import {
+  normaliseKpiRanking,
+  type RankingCategoryLike,
+  type RankingKpiTypeLike,
+} from "@/lib/kpi/ranking";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
 import { deleteLibraryKpis } from "@/lib/kpi/cascadeDelete";
 
@@ -26,6 +31,8 @@ const COLUMN_MAP: Record<string, string> = {
   edpexAreaId: "edpex_area_id",
   edpexIndicatorCode: "edpex_indicator_code",
   kpiType: "kpi_type",
+  rankingCode: "ranking_code",
+  rankingNumber: "ranking_number",
   dataCollectMethod: "data_collect_method",
   collectionPeriod: "collection_period",
   dataSourceUrl: "data_source_url",
@@ -59,6 +66,7 @@ const NULLABLE_TEXT = new Set([
   "edpexTopicId",
   "edpexAreaId",
   "edpexIndicatorCode",
+  "rankingCode",
   "committeeId",
   "personInChargeId",
   "variable1Name",
@@ -140,6 +148,47 @@ export async function PATCH(
         return NextResponse.json({ error: edpex.error }, { status: 400 });
       }
       Object.assign(body, edpex.value);
+    }
+    if (
+      "kpiType" in body ||
+      "categoryId" in body ||
+      "routineCategoryId" in body ||
+      "rankingNumber" in body ||
+      "rankingCode" in body
+    ) {
+      const [current] = await pool.query<RowDataPacket[]>(
+        `SELECT set_id AS setId, kpi_type AS kpiType, category_id AS categoryId,
+                routine_category_id AS routineCategoryId, ranking_number AS rankingNumber
+           FROM library_kpi WHERE id = ?`,
+        [params.id],
+      );
+      if (current.length === 0) {
+        return NextResponse.json({ error: "KPI not found" }, { status: 404 });
+      }
+      const row = current[0];
+      const [catRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, kpi_type AS kpiType, name AS label, sort_order AS sortOrder
+           FROM kpi_categories WHERE set_id = ? ORDER BY sort_order, id`,
+        [row.setId],
+      );
+      const [typeRows] = await pool.query<RowDataPacket[]>(
+        "SELECT id, kpi_type_name AS kpiTypeName FROM kpi_type",
+      );
+      const ranking = normaliseKpiRanking({
+        kpiType: "kpiType" in body ? body.kpiType : row.kpiType,
+        categoryId: "categoryId" in body ? body.categoryId : row.categoryId,
+        routineCategoryId:
+          "routineCategoryId" in body ? body.routineCategoryId : row.routineCategoryId,
+        rankingNumber:
+          "rankingNumber" in body ? body.rankingNumber : row.rankingNumber,
+        categories: catRows as RankingCategoryLike[],
+        kpiTypes: typeRows as RankingKpiTypeLike[],
+        clearIfUncategorised: !("rankingNumber" in body),
+      });
+      if (!ranking.ok) {
+        return NextResponse.json({ error: ranking.error }, { status: 400 });
+      }
+      Object.assign(body, ranking.value);
     }
     const setClauses: string[] = [];
     const values: unknown[] = [];

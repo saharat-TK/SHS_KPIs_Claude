@@ -50,7 +50,13 @@ import {
   categoryTaxonomyForKpiType,
 } from "@/lib/kpi/categories";
 import { describeKpiDeletion } from "@/lib/kpi/deletion";
-import { categoriesForKpiType, parseKpiTarget } from "@/lib/kpi/kpiBatch";
+import { parseKpiTarget } from "@/lib/kpi/kpiBatch";
+import {
+  buildKpiRankingCode,
+  findDuplicateRankingKpi,
+  nextRankingNumber,
+  parseRankingNumber,
+} from "@/lib/kpi/ranking";
 import { validateAnnualTargets } from "@/lib/kpi/targets";
 import { ManageCategoriesModal } from "./ManageCategoriesModal";
 import { BatchAddKpisModal } from "./BatchAddKpisModal";
@@ -490,6 +496,7 @@ function SetDetail() {
         submitting={create.isPending}
         categories={categories}
         kpiTypes={kpiTypes.map((t) => ({ id: t.id, label: t.kpiTypeName }))}
+        existingKpis={kpis}
         startYear={set?.startYear}
         onClose={() => setShowCreate(false)}
         onCreate={(input) =>
@@ -561,6 +568,7 @@ function CreateKpiModal({
   onCreate,
   categories,
   kpiTypes,
+  existingKpis,
   submitting,
   startYear,
 }: {
@@ -571,6 +579,8 @@ function CreateKpiModal({
     categoryId: string | null;
     routineCategoryId: string | null;
     kpiType: KpiType;
+    rankingCode: string | null;
+    rankingNumber: number | null;
     weight: number;
     unit: string;
     edpexTopicId: string | null;
@@ -581,6 +591,7 @@ function CreateKpiModal({
   }) => void;
   categories: KpiCategoryRecord[];
   kpiTypes: { id: string; label: string }[];
+  existingKpis: LibraryKpi[];
   submitting: boolean;
   /** The set's first B.E. year, to label Y1–Y5. */
   startYear?: number;
@@ -589,7 +600,9 @@ function CreateKpiModal({
   const [name, setName] = useState("");
   const [edpex, setEdpex] = useState<EdpexValue>(EMPTY_EDPEX);
   const [categoryId, setCategoryId] = useState("");
+  const [routineCategoryId, setRoutineCategoryId] = useState("");
   const [kpiType, setKpiType] = useState<KpiType>("operational");
+  const [rankingNumber, setRankingNumber] = useState("");
   const [weight, setWeight] = useState(100);
   const [unit, setUnit] = useState("Item");
   // Typed text; "" is blank. Year 1–5 in order.
@@ -600,7 +613,9 @@ function CreateKpiModal({
     if (open) {
       setName("");
       setCategoryId("");
+      setRoutineCategoryId("");
       setKpiType("operational");
+      setRankingNumber("");
       setWeight(100);
       setUnit("Item");
       setEdpex(EMPTY_EDPEX);
@@ -623,14 +638,44 @@ function CreateKpiModal({
           return cap.ok ? null : cap.error;
         })();
 
+  const strategicCategories = categoriesOfType(categories, "strategic");
+  const routineCategories = categoriesOfType(categories, "routine");
+  // Routine KPIs group by the ด้านที่ taxonomy (routine_category_id); every
+  // other type by the Strategic one (category_id).
+  const routine = categoryTaxonomyForKpiType(kpiType) === "routine";
+  const parsedRank = parseRankingNumber(rankingNumber);
+  const generatedRankingCode = parsedRank.ok
+    ? buildKpiRankingCode({
+        kpiType,
+        categoryId: routine ? null : categoryId,
+        routineCategoryId: routine ? routineCategoryId : null,
+        rankingNumber: parsedRank.value,
+        categories,
+        kpiTypes,
+      })
+    : null;
+  const rankingError = !parsedRank.ok
+    ? "Ranking number must be a positive whole number."
+    : parsedRank.value != null && !generatedRankingCode
+      ? "Select a category to generate the KPI ranking, or clear the ranking number."
+      : null;
+  const activeCategoryId = routine ? routineCategoryId : categoryId;
+  const suggestedNext = activeCategoryId
+    ? nextRankingNumber(existingKpis, {
+        kpiType,
+        categoryId: routine ? null : categoryId,
+        routineCategoryId: routine ? routineCategoryId : null,
+      })
+    : null;
+  const duplicateKpi = generatedRankingCode
+    ? findDuplicateRankingKpi(existingKpis, generatedRankingCode)
+    : null;
+
   const valid =
     name.trim().length > 1 &&
     !targetError &&
+    !rankingError &&
     !edpexIndicatorCodeError(edpex.edpexIndicatorCode, edpex.edpexAreaId);
-  // Routine KPIs group by the ด้านที่ taxonomy (routine_category_id); every
-  // other type by the Strategic one (category_id).
-  const typeCategories = categoriesForKpiType(categories, kpiType);
-  const routine = categoryTaxonomyForKpiType(kpiType) === "routine";
 
   return (
     <Modal
@@ -651,8 +696,10 @@ function CreateKpiModal({
               onCreate({
                 name: name.trim(),
                 categoryId: routine ? null : categoryId || null,
-                routineCategoryId: routine ? categoryId || null : null,
+                routineCategoryId: routine ? routineCategoryId || null : null,
                 kpiType,
+                rankingCode: generatedRankingCode,
+                rankingNumber: parsedRank.ok ? parsedRank.value : null,
                 weight,
                 unit,
                 edpexTopicId: edpex.edpexTopicId || null,
@@ -671,34 +718,18 @@ function CreateKpiModal({
       }
     >
       <div className="flex flex-col gap-lg">
-        <Field label="KPI Name">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Clinical Placement Rate"
-          />
-        </Field>
-        <div className="grid grid-cols-1 items-start gap-lg sm:grid-cols-2 md:grid-cols-3">
-          <Field label="Category">
-            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">Uncategorised</option>
-              {typeCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
+        <div className="grid grid-cols-1 items-start gap-lg sm:grid-cols-2">
+          <Field label="KPI Name">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Clinical Placement Rate"
+            />
           </Field>
           <Field label="KPI Type">
             <Select
               value={kpiType}
-              onChange={(e) => {
-                const next = e.target.value as KpiType;
-                setKpiType(next);
-                if (!categoriesForKpiType(categories, next).some((c) => c.id === categoryId)) {
-                  setCategoryId("");
-                }
-              }}
+              onChange={(e) => setKpiType(e.target.value as KpiType)}
             >
               {(kpiTypes.length > 0 ? kpiTypes : KPI_TYPES).map((t) => (
                 <option key={t.id} value={t.id}>
@@ -707,6 +738,87 @@ function CreateKpiModal({
               ))}
             </Select>
           </Field>
+          <Field
+            label="Category"
+            hint={routine ? "Enabled when KPI Type is Strategic or Operational." : undefined}
+          >
+            <Select
+              value={routine ? "" : categoryId}
+              disabled={routine}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              <option value="">Uncategorised</option>
+              {strategicCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label="Routine Category"
+            hint={
+              !routine
+                ? "Enabled when KPI Type is Routine."
+                : routineCategories.length === 0
+                  ? "No routine categories in this set — add one under Manage Categories."
+                  : undefined
+            }
+          >
+            <Select
+              value={routine ? routineCategoryId : ""}
+              disabled={!routine}
+              onChange={(e) => setRoutineCategoryId(e.target.value)}
+            >
+              <option value="">Uncategorised</option>
+              {routineCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            label="Ranking Number"
+            hint={suggestedNext ? `Next available in this category: ${suggestedNext}` : undefined}
+          >
+            <Input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              value={rankingNumber}
+              placeholder={suggestedNext ? String(suggestedNext) : "e.g. 1"}
+              onChange={(e) => setRankingNumber(e.target.value)}
+            />
+            {rankingError && (
+              <p role="alert" className="text-caption-sm text-error">
+                {rankingError}
+              </p>
+            )}
+          </Field>
+          <Field
+            label="KPI Ranking"
+            hint={
+              generatedRankingCode
+                ? "Auto-generated from KPI type, category, and ranking number."
+                : "Select a category and enter a ranking number to generate."
+            }
+          >
+            <Input
+              value={generatedRankingCode ?? ""}
+              readOnly
+              placeholder="e.g. K1-1"
+              className="font-mono bg-surface-soft text-on-surface"
+            />
+            {duplicateKpi && generatedRankingCode && (
+              <p className="text-caption-sm text-warning mt-tiny">
+                {generatedRankingCode} is already used by &quot;{duplicateKpi.name}&quot; in this set.
+              </p>
+            )}
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 items-start gap-lg sm:grid-cols-2 md:grid-cols-3">
           <Field label="Weight (%)">
             <Input
               type="number"
