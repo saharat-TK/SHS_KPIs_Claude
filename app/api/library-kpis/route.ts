@@ -10,6 +10,7 @@ import {
 import { isCalculationType } from "@/lib/types";
 import { normaliseEdpex } from "@/lib/kpi/edpex";
 import { normaliseKpiRanking, type RankingCategoryLike, type RankingKpiTypeLike } from "@/lib/kpi/ranking";
+import { normaliseSeriesId } from "@/lib/kpi/series";
 import { validateAnnualTargets, type TargetInput } from "@/lib/kpi/targets";
 import { loadEdpexCatalog } from "@/lib/kpi/edpexServer";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
@@ -88,6 +89,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: edpex.error }, { status: 400 });
     }
 
+    const seriesCheck = normaliseSeriesId(b.seriesId);
+    if (!seriesCheck.ok) {
+      return NextResponse.json({ error: seriesCheck.error }, { status: 400 });
+    }
+
     const [catRows] = await pool.query<RowDataPacket[]>(
       `SELECT id, kpi_type AS kpiType, name AS label, sort_order AS sortOrder
          FROM kpi_categories WHERE set_id = ? ORDER BY sort_order, id`,
@@ -132,6 +138,19 @@ export async function POST(req: NextRequest) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      if (seriesCheck.value) {
+        const [dupSeries] = await conn.query<RowDataPacket[]>(
+          "SELECT id FROM library_kpi WHERE set_id = ? AND series_id = ?",
+          [b.setId, seriesCheck.value],
+        );
+        if (dupSeries.length > 0) {
+          await conn.rollback();
+          return NextResponse.json(
+            { error: "Another KPI in this strategic set is already linked to this KPI series" },
+            { status: 409 },
+          );
+        }
+      }
       const [maxRow] = await conn.query<RowDataPacket[]>(
         "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM library_kpi WHERE set_id = ?",
         [b.setId],
@@ -143,7 +162,7 @@ export async function POST(req: NextRequest) {
          VALUES (${LIBRARY_KPI_INSERT_PLACEHOLDERS})`,
         libraryKpiInsertValues(
           Number(b.setId),
-          { ...b, ...edpex.value, ...ranking.value, fiveYearTarget },
+          { ...b, ...edpex.value, ...ranking.value, seriesId: seriesCheck.value, fiveYearTarget },
           sortOrder,
         ),
       );

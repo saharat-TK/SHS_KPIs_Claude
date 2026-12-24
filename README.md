@@ -21,8 +21,9 @@ npm run dev        # http://localhost:3000
 Other scripts: `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`.
 
 For an existing database, run `npm run migrate:data-source-calculated-columns`
-before using Calculated columns in Data Sources, and `npm run migrate:kpi-ranking`
-before using KPI ranking codes.
+before using Calculated columns in Data Sources, `npm run migrate:kpi-ranking`
+before using KPI ranking codes, and `npm run migrate:kpi-series` before using
+cross-set KPI lineage.
 
 ## What's inside
 

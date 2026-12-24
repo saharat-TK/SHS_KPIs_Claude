@@ -354,6 +354,9 @@ export type QuarterlyTargetMode = "divide_equally" | "use_annual";
 export interface LibraryKpi {
   id: number;
   setId: number;
+  /** Stable UUID linking the same KPI across strategic sets and snapshots,
+   *  even when its ranking code, category, type, or wording changes. */
+  seriesId?: string;
   name: string;
   description: string | null;
   /** Strategic-taxonomy category (kpi_categories where kpi_type = 'strategic'). */
@@ -408,6 +411,8 @@ export interface LibraryKpi {
 export interface LibraryMetric {
   id: number;
   kpiId: number;
+  /** Stable UUID linking the same sub-KPI across strategic sets and snapshots. */
+  seriesId?: string;
   name: string;
   /** Program/curriculum code this sub-KPI was batch-created for ("PH", "PHB"),
    *  or null for a hand-made one. Links it to the catalog across label edits. */

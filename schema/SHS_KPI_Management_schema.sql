@@ -155,6 +155,7 @@ CREATE TABLE edpex_area (
 CREATE TABLE library_kpi (
   id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   set_id              BIGINT UNSIGNED NOT NULL,
+  series_id           CHAR(36) NOT NULL,                    -- stable UUID linking the same KPI across strategic sets
   -- Core configuration
   name                VARCHAR(500) NOT NULL,
   description         TEXT NULL,
@@ -194,6 +195,7 @@ CREATE TABLE library_kpi (
   is_draft            TINYINT(1) NOT NULL DEFAULT 0,        -- 1 until first saved in the KPI editor; drafts are not synced to performance records
   created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_lkpi_set_series (set_id, series_id),
   CONSTRAINT fk_lkpi_set       FOREIGN KEY (set_id)              REFERENCES strategic_set(id)  ON DELETE CASCADE,
   CONSTRAINT fk_lkpi_category  FOREIGN KEY (category_id)         REFERENCES kpi_categories(id) ON DELETE SET NULL,
   CONSTRAINT fk_lkpi_routine_category
@@ -209,6 +211,7 @@ CREATE TABLE library_kpi (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE INDEX idx_lkpi_set      ON library_kpi(set_id);
+CREATE INDEX idx_lkpi_series   ON library_kpi(series_id);
 CREATE INDEX idx_lkpi_category ON library_kpi(category_id);
 CREATE INDEX idx_lkpi_routine_category ON library_kpi(routine_category_id);
 CREATE INDEX idx_lkpi_edpex_topic ON library_kpi(edpex_topic_id);
@@ -230,6 +233,7 @@ CREATE TABLE library_kpi_annual_target (
 CREATE TABLE library_metric (
   id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   kpi_id              BIGINT UNSIGNED NOT NULL,
+  series_id           CHAR(36) NOT NULL,                    -- stable UUID linking the same sub-KPI across strategic sets
   name                VARCHAR(500) NOT NULL,
   catalog_code        VARCHAR(20)  NULL,                    -- program/curriculum code a batch created it for (no FK)
   description         TEXT NULL,
@@ -249,13 +253,15 @@ CREATE TABLE library_metric (
   sort_order          INT NOT NULL DEFAULT 0,
   created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_lmet_kpi_series (kpi_id, series_id),
   CONSTRAINT fk_lmet_kpi       FOREIGN KEY (kpi_id)              REFERENCES library_kpi(id)    ON DELETE CASCADE,
   CONSTRAINT fk_lmet_category  FOREIGN KEY (category_id)         REFERENCES kpi_categories(id) ON DELETE SET NULL,
   CONSTRAINT fk_lmet_committee FOREIGN KEY (committee_id)        REFERENCES committees(id)     ON DELETE SET NULL,
   CONSTRAINT fk_lmet_person    FOREIGN KEY (person_in_charge_id) REFERENCES faculty(id)        ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX idx_lmet_kpi ON library_metric(kpi_id);
+CREATE INDEX idx_lmet_kpi    ON library_metric(kpi_id);
+CREATE INDEX idx_lmet_series ON library_metric(series_id);
 
 -- ── library_metric_annual_target ─────────────────────────────────────────────
 CREATE TABLE library_metric_annual_target (
@@ -310,6 +316,7 @@ CREATE TABLE perf_kpi (
   id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   record_id           BIGINT UNSIGNED NOT NULL,
   source_kpi_id       BIGINT UNSIGNED NULL,                -- original library_kpi.id (decision #4)
+  series_id           CHAR(36) NOT NULL,                   -- mirrors library_kpi.series_id for cross-set history
   -- Copied definition (same columns as library_kpi)
   name                VARCHAR(500) NOT NULL,
   description         TEXT NULL,
@@ -350,6 +357,7 @@ CREATE TABLE perf_kpi (
 
 CREATE INDEX idx_pkpi_record ON perf_kpi(record_id);
 CREATE INDEX idx_pkpi_source ON perf_kpi(source_kpi_id);
+CREATE INDEX idx_pkpi_series ON perf_kpi(series_id);
 
 -- ── perf_kpi_annual_target ───────────────────────────────────────────────────
 CREATE TABLE perf_kpi_annual_target (
@@ -397,6 +405,7 @@ CREATE TABLE perf_metric (
   id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   perf_kpi_id         BIGINT UNSIGNED NOT NULL,
   source_metric_id    BIGINT UNSIGNED NULL,                -- original library_metric.id
+  series_id           CHAR(36) NOT NULL,                   -- mirrors library_metric.series_id for cross-set history
   name                VARCHAR(500) NOT NULL,
   catalog_code        VARCHAR(20)  NULL,                   -- mirrors library_metric.catalog_code (no FK)
   description         TEXT NULL,
@@ -418,7 +427,8 @@ CREATE TABLE perf_metric (
   CONSTRAINT fk_pmet_source FOREIGN KEY (source_metric_id) REFERENCES library_metric(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE INDEX idx_pmet_kpi ON perf_metric(perf_kpi_id);
+CREATE INDEX idx_pmet_kpi    ON perf_metric(perf_kpi_id);
+CREATE INDEX idx_pmet_series ON perf_metric(series_id);
 
 -- ── perf_metric_annual_target ────────────────────────────────────────────────
 CREATE TABLE perf_metric_annual_target (
