@@ -101,6 +101,7 @@ export const qk = {
   libraryKpi: (id: number) => ["libraryKpi", id] as const,
   kpiSeriesMembers: (seriesId: string) => ["kpiSeries", "members", seriesId] as const,
   kpiSeriesCandidates: (excludeSetId: number) => ["kpiSeries", "candidates", excludeSetId] as const,
+  kpiSeriesHistory: (seriesId: string) => ["kpiSeries", "history", seriesId] as const,
   libraryMetrics: (kpiId: number) => ["libraryMetrics", kpiId] as const,
   performanceRecords: ["performanceRecords"] as const,
   performanceRecord: (id: number) => ["performanceRecords", id] as const,
@@ -759,6 +760,13 @@ export const useKpiSeriesCandidates = (
     queryKey: qk.kpiSeriesCandidates(excludeSetId),
     queryFn: () => kpiSeriesRepo.candidates(excludeSetId),
     enabled: (opts?.enabled ?? true) && Number.isFinite(excludeSetId) && excludeSetId > 0,
+  });
+
+export const useKpiSeriesHistory = (seriesId: string | undefined) =>
+  useQuery({
+    queryKey: qk.kpiSeriesHistory(seriesId ?? ""),
+    queryFn: () => kpiSeriesRepo.history(seriesId!),
+    enabled: !!seriesId,
   });
 
 export function useUpdateLibraryKpiSeries(setId: number) {

@@ -24,6 +24,7 @@ import type {
   Kpi,
   KpiCategoryRecord,
   KpiSeriesCandidate,
+  KpiSeriesHistory,
   KpiSeriesMember,
   KpiTypeRecord,
   LibraryKpi,
@@ -619,6 +620,11 @@ export const kpiSeriesRepo = {
     jsonOrThrow(
       await fetch(`/api/kpi-series/candidates?excludeSetId=${excludeSetId}`),
       "Failed to load linkable KPIs",
+    ),
+  history: async (seriesId: string): Promise<KpiSeriesHistory> =>
+    jsonOrThrow(
+      await fetch(`/api/kpi-series/${encodeURIComponent(seriesId)}/history`),
+      "Failed to load KPI history across sets",
     ),
 };
 

@@ -463,6 +463,47 @@ export interface KpiSeriesCandidate {
   unit: string | null;
 }
 
+export interface KpiSeriesHistorySegment {
+  recordId: number;
+  recordName: string;
+  status: PerformanceStatus;
+  startYear: number;
+  endYear: number;
+  perfKpiId: number;
+  kpiName: string;
+  rankingCode: string | null;
+  unit: string | null;
+  years: {
+    yearNo: number;
+    annualTarget: number | null;
+    quarters: { quarterNo: number; progressValue: number | null }[];
+  }[];
+}
+
+export interface KpiSeriesHistoryPoint {
+  calendarYear: number;
+  yearNo: number;
+  recordId: number;
+  recordName: string;
+  startYear: number;
+  perfKpiId: number;
+  rankingCode: string | null;
+  unit: string | null;
+  annualTarget: number | null;
+  latestQuarter: number | null;
+  latestValue: number | null;
+  percentOfTarget: number | null;
+  quarters: (number | null)[];
+}
+
+export interface KpiSeriesHistory {
+  seriesId: string;
+  segments: KpiSeriesHistorySegment[];
+  points: KpiSeriesHistoryPoint[];
+  hasUnitChange: boolean;
+  hasYearOverlap: boolean;
+}
+
 // ── Persisted formula engine (distinct from the in-memory Formula* above,
 //    which the legacy /formulas pages still use). Numeric BIGINT ids. ──────────
 export interface FormulaRecord {
