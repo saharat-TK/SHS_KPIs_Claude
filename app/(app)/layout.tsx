@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionActor } from "@/lib/auth/session";
 import { AuthProvider } from "@/lib/auth/AuthContext";
 import { AppShellClient } from "@/components/shell/AppShellClient";
+import { SessionExpiryWatcher } from "@/components/shell/SessionExpiryWatcher";
 
 // Reads cookies via the session, so it can never be statically rendered.
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function AppLayout({
       // that stops the impersonation.
       isRealAdmin={actor.realRole === "admin"}
     >
+      <SessionExpiryWatcher />
       <AppShellClient>{children}</AppShellClient>
     </AuthProvider>
   );
