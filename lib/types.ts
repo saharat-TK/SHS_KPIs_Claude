@@ -354,6 +354,9 @@ export type QuarterlyTargetMode = "divide_equally" | "use_annual";
 export interface LibraryKpi {
   id: number;
   setId: number;
+  /** Stable UUID linking the same KPI across strategic sets and snapshots,
+   *  even when its ranking code, category, type, or wording changes. */
+  seriesId?: string;
   name: string;
   description: string | null;
   /** Strategic-taxonomy category (kpi_categories where kpi_type = 'strategic'). */
@@ -408,6 +411,8 @@ export interface LibraryKpi {
 export interface LibraryMetric {
   id: number;
   kpiId: number;
+  /** Stable UUID linking the same sub-KPI across strategic sets and snapshots. */
+  seriesId?: string;
   name: string;
   /** Program/curriculum code this sub-KPI was batch-created for ("PH", "PHB"),
    *  or null for a hand-made one. Links it to the catalog across label edits. */
@@ -430,6 +435,74 @@ export interface LibraryMetric {
 }
 
 export type MetricTargetMode = "none" | "inherit_parent" | "manual";
+
+export interface KpiSeriesMember {
+  kpiId: number;
+  setId: number;
+  setName: string;
+  startYear: number;
+  endYear: number;
+  setStatus: StrategicSetStatus;
+  rankingCode: string | null;
+  name: string;
+  kpiType: KpiType;
+  unit: string | null;
+  isDraft: boolean;
+}
+
+export interface KpiSeriesCandidate {
+  kpiId: number;
+  seriesId: string;
+  setId: number;
+  setName: string;
+  startYear: number;
+  endYear: number;
+  rankingCode: string | null;
+  name: string;
+  kpiType: KpiType;
+  unit: string | null;
+}
+
+export interface KpiSeriesHistorySegment {
+  recordId: number;
+  recordName: string;
+  status: PerformanceStatus;
+  startYear: number;
+  endYear: number;
+  perfKpiId: number;
+  kpiName: string;
+  rankingCode: string | null;
+  unit: string | null;
+  years: {
+    yearNo: number;
+    annualTarget: number | null;
+    quarters: { quarterNo: number; progressValue: number | null }[];
+  }[];
+}
+
+export interface KpiSeriesHistoryPoint {
+  calendarYear: number;
+  yearNo: number;
+  recordId: number;
+  recordName: string;
+  startYear: number;
+  perfKpiId: number;
+  rankingCode: string | null;
+  unit: string | null;
+  annualTarget: number | null;
+  latestQuarter: number | null;
+  latestValue: number | null;
+  percentOfTarget: number | null;
+  quarters: (number | null)[];
+}
+
+export interface KpiSeriesHistory {
+  seriesId: string;
+  segments: KpiSeriesHistorySegment[];
+  points: KpiSeriesHistoryPoint[];
+  hasUnitChange: boolean;
+  hasYearOverlap: boolean;
+}
 
 // ── Persisted formula engine (distinct from the in-memory Formula* above,
 //    which the legacy /formulas pages still use). Numeric BIGINT ids. ──────────

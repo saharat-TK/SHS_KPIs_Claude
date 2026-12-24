@@ -23,6 +23,9 @@ import type {
   ApprovalEvent,
   Kpi,
   KpiCategoryRecord,
+  KpiSeriesCandidate,
+  KpiSeriesHistory,
+  KpiSeriesMember,
   KpiTypeRecord,
   LibraryKpi,
   LibraryMetric,
@@ -592,6 +595,36 @@ export const libraryKpisRepo = {
         body: JSON.stringify({ targets }),
       }),
       "Failed to save targets",
+    ),
+  updateSeries: async (
+    id: number,
+    seriesId: string,
+  ): Promise<{ id: number; seriesId: string }> =>
+    jsonOrThrow(
+      await fetch(`/api/library-kpis/${id}/series`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ seriesId }),
+      }),
+      "Failed to update KPI continuity",
+    ),
+};
+
+export const kpiSeriesRepo = {
+  members: async (seriesId: string): Promise<KpiSeriesMember[]> =>
+    jsonOrThrow(
+      await fetch(`/api/kpi-series/${encodeURIComponent(seriesId)}/members`),
+      "Failed to load linked KPIs",
+    ),
+  candidates: async (excludeSetId: number): Promise<KpiSeriesCandidate[]> =>
+    jsonOrThrow(
+      await fetch(`/api/kpi-series/candidates?excludeSetId=${excludeSetId}`),
+      "Failed to load linkable KPIs",
+    ),
+  history: async (seriesId: string): Promise<KpiSeriesHistory> =>
+    jsonOrThrow(
+      await fetch(`/api/kpi-series/${encodeURIComponent(seriesId)}/history`),
+      "Failed to load KPI history across sets",
     ),
 };
 

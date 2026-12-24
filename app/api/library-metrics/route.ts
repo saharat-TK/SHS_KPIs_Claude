@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db/mysql";
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { LIBRARY_METRIC_FIELDS } from "@/lib/kpi/fields";
 import { syncActiveRecordsForSet, setIdForKpi } from "@/lib/kpi/performance";
 import { validateWeight } from "@/lib/kpi/weight";
+import { normaliseSeriesId } from "@/lib/kpi/series";
 import { requirePermission, actorErrorResponse, requireActor } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -48,10 +50,27 @@ export async function POST(req: NextRequest) {
     if (typeof weight !== "number") {
       return NextResponse.json({ error: weight.error }, { status: 400 });
     }
+    const seriesCheck = normaliseSeriesId(b.seriesId);
+    if (!seriesCheck.ok) {
+      return NextResponse.json({ error: seriesCheck.error }, { status: 400 });
+    }
 
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      if (seriesCheck.value) {
+        const [dupSeries] = await conn.query<RowDataPacket[]>(
+          "SELECT id FROM library_metric WHERE kpi_id = ? AND series_id = ?",
+          [b.kpiId, seriesCheck.value],
+        );
+        if (dupSeries.length > 0) {
+          await conn.rollback();
+          return NextResponse.json(
+            { error: "Another sub-KPI under this KPI is already linked to this series" },
+            { status: 409 },
+          );
+        }
+      }
       const [maxRow] = await conn.query<RowDataPacket[]>(
         "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM library_metric WHERE kpi_id = ?",
         [b.kpiId],
@@ -60,12 +79,13 @@ export async function POST(req: NextRequest) {
 
       const [ins] = await conn.query<ResultSetHeader>(
         `INSERT INTO library_metric
-           (kpi_id, name, catalog_code, description, category_id, data_collect_method,
+           (kpi_id, series_id, name, catalog_code, description, category_id, data_collect_method,
             collection_period, data_source_url, committee_id, person_in_charge_id,
             weight, unit, five_year_target, target_mode, threshold_green, threshold_amber, sort_order)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
           b.kpiId,
+          seriesCheck.value ?? randomUUID(),
           b.name.trim(),
           b.catalogCode?.trim() || null,
           b.description?.trim() || null,

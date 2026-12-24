@@ -64,6 +64,7 @@ import { ProgressPanel, type QuarterEntryAction } from "./ProgressPanel";
 import { MetricProgressModal } from "./MetricProgressModal";
 import { AnnualQuarterProgressMatrix } from "./AnnualQuarterProgressMatrix";
 import { LinkedDataSourcesSection } from "./LinkedDataSourcesSection";
+import { KpiSeriesHistoryCard } from "../../../_components/KpiSeriesHistoryCard";
 import { KpiInfoTrigger } from "./KpiInfoTrigger";
 
 const DIRECT_ACTION_LABEL: Partial<Record<ApprovalAction, string>> = {
@@ -509,6 +510,11 @@ export function PerfKpiDetailBody({
               metrics={metrics}
               isLoading={sourcesQ.isLoading}
               isError={sourcesQ.isError}
+            />
+
+            <KpiSeriesHistoryCard
+              seriesId={kpi.seriesId}
+              currentRecordId={recordId}
             />
 
             {!kpi.hasChildren && !kpi.fedBy && (

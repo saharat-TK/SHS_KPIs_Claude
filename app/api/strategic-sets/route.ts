@@ -127,16 +127,16 @@ async function cloneKpis(
   for (const k of srcKpis) {
     const [ins] = await conn.query<ResultSetHeader>(
       `INSERT INTO library_kpi
-         (set_id, name, description, category_id, routine_category_id,
+         (set_id, series_id, name, description, category_id, routine_category_id,
           edpex_topic_id, edpex_area_id, edpex_indicator_code, kpi_type,
           ranking_code, ranking_number,
           data_collect_method,
           collection_period, data_source_url, committee_id, person_in_charge_id,
           weight, unit, five_year_target, calculation_type, calculation_logic,
           formula_id, threshold_green, threshold_amber, sort_order, is_draft)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
-        newSetId, k.name, k.description, mapCat(k.category_id),
+        newSetId, k.series_id, k.name, k.description, mapCat(k.category_id),
         mapCat(k.routine_category_id),
         // EdPEx topics/areas are global, not per set — copied without a remap.
         k.edpex_topic_id, k.edpex_area_id, k.edpex_indicator_code, k.kpi_type,
@@ -168,12 +168,12 @@ async function cloneKpis(
     for (const m of srcMetrics) {
       const [minsert] = await conn.query<ResultSetHeader>(
         `INSERT INTO library_metric
-           (kpi_id, name, catalog_code, description, category_id, data_collect_method,
+           (kpi_id, series_id, name, catalog_code, description, category_id, data_collect_method,
             collection_period, data_source_url, committee_id, person_in_charge_id,
             weight, unit, five_year_target, threshold_green, threshold_amber, sort_order)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [
-          newKpiId, m.name, m.catalog_code ?? null, m.description, mapCat(m.category_id), m.data_collect_method,
+          newKpiId, m.series_id, m.name, m.catalog_code ?? null, m.description, mapCat(m.category_id), m.data_collect_method,
           m.collection_period, m.data_source_url, m.committee_id,
           m.person_in_charge_id, m.weight, m.unit, m.five_year_target,
           m.threshold_green, m.threshold_amber, m.sort_order,

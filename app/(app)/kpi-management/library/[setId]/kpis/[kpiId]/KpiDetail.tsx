@@ -66,6 +66,7 @@ import { personsForCommittee } from "@/lib/kpi/committee";
 import { useT, type TFunction } from "@/lib/i18n/useT";
 import type { TranslationKey } from "@/lib/i18n/dictionaries";
 import { MetricEditor } from "./MetricEditor";
+import { KpiSeriesCard } from "./KpiSeriesCard";
 import { NumberTargetInput } from "../../TargetInput";
 import { DraftBadge } from "../../../DraftBadge";
 import { EdpexSelects } from "../../../../EdpexSelects";
@@ -1080,6 +1081,12 @@ export function KpiDetailBody({
                   </Badge>
                 </CardBody>
               </Card>
+
+              <KpiSeriesCard
+                setId={setId}
+                kpiId={kpiId}
+                seriesId={kpiQ.data?.seriesId}
+              />
             </div>
           </div>
         )}

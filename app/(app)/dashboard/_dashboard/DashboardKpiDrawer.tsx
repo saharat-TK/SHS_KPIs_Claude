@@ -27,6 +27,7 @@ import {
 import type { ApprovalState, PerfKpi, PerfMetric, QuarterProgress } from "@/lib/types";
 import { formatNumber } from "@/lib/utils";
 import { AnnualQuarterProgressMatrix } from "@/app/(app)/kpi-management/performance/[recordId]/kpis/[perfKpiId]/AnnualQuarterProgressMatrix";
+import { KpiSeriesHistoryCard } from "@/app/(app)/kpi-management/performance/_components/KpiSeriesHistoryCard";
 
 function Row({
   label,
@@ -314,6 +315,11 @@ export function DashboardKpiDrawer({
             <TargetVsActual kpi={kpi} year={year} quarter={quarter} />
             <IssueAndSolution kpi={kpi} year={year} quarter={quarter} />
             <AnnualQuarterProgressMatrix kpi={kpi} metrics={metrics} year={year} />
+            <KpiSeriesHistoryCard
+              seriesId={kpi.seriesId}
+              currentRecordId={recordId}
+              compact
+            />
             {metrics.length > 0 && (
               <SubMetrics kpi={kpi} metrics={metrics} year={year} quarter={quarter} />
             )}

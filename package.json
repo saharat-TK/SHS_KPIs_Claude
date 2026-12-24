@@ -34,6 +34,7 @@
     "migrate:edpex": "node --env-file=.env.local scripts/migrate-edpex.mjs",
     "migrate:edpex-indicator": "node --env-file=.env.local scripts/migrate-edpex-indicator.mjs",
     "migrate:kpi-ranking": "node --env-file=.env.local scripts/migrate-kpi-ranking.mjs",
+    "migrate:kpi-series": "node --env-file=.env.local scripts/migrate-kpi-series.mjs",
     "migrate:subkpi-catalog-labels": "node --env-file=.env.local scripts/migrate-subkpi-catalog-labels.mjs",
     "clear:stale-closed-periods": "tsx --env-file=.env.local scripts/clear-stale-closed-period-values.mjs",
     "seed:ip": "node --env-file=.env.local scripts/seed-intellectual-property.mjs",

@@ -4,7 +4,7 @@
 // Aliases snake_case columns to the camelCase fields on LibraryKpi/LibraryMetric.
 
 export const LIBRARY_KPI_FIELDS = `
-  k.id, k.set_id AS setId, k.name, k.description, k.category_id AS categoryId,
+  k.id, k.set_id AS setId, k.series_id AS seriesId, k.name, k.description, k.category_id AS categoryId,
   k.routine_category_id AS routineCategoryId,
   k.edpex_topic_id AS edpexTopicId, k.edpex_area_id AS edpexAreaId,
   k.edpex_indicator_code AS edpexIndicatorCode,
@@ -36,7 +36,7 @@ export function toLibraryKpiRow<T extends object>(
 }
 
 export const LIBRARY_METRIC_FIELDS = `
-  m.id, m.kpi_id AS kpiId, m.name, m.catalog_code AS catalogCode,
+  m.id, m.kpi_id AS kpiId, m.series_id AS seriesId, m.name, m.catalog_code AS catalogCode,
   m.description, m.category_id AS categoryId,
   m.data_collect_method AS dataCollectMethod, m.collection_period AS collectionPeriod,
   m.data_source_url AS dataSourceUrl, m.committee_id AS committeeId,
@@ -48,7 +48,7 @@ export const LIBRARY_METRIC_FIELDS = `
 
 // Performance-layer snapshot rows (aliased k. / m.).
 export const PERF_KPI_FIELDS = `
-  k.id, k.record_id AS recordId, k.source_kpi_id AS sourceKpiId, k.name, k.description,
+  k.id, k.record_id AS recordId, k.source_kpi_id AS sourceKpiId, k.series_id AS seriesId, k.name, k.description,
   k.category_id AS categoryId, k.routine_category_id AS routineCategoryId,
   k.edpex_topic_id AS edpexTopicId, k.edpex_area_id AS edpexAreaId,
   k.edpex_indicator_code AS edpexIndicatorCode,
@@ -87,7 +87,7 @@ export const METRIC_QUARTER_PROGRESS_FIELDS = `
 `;
 
 export const PERF_METRIC_FIELDS = `
-  m.id, m.perf_kpi_id AS perfKpiId, m.source_metric_id AS sourceMetricId, m.name,
+  m.id, m.perf_kpi_id AS perfKpiId, m.source_metric_id AS sourceMetricId, m.series_id AS seriesId, m.name,
   m.catalog_code AS catalogCode, m.description,
   m.category_id AS categoryId, m.data_collect_method AS dataCollectMethod,
   m.collection_period AS collectionPeriod, m.data_source_url AS dataSourceUrl,

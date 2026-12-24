@@ -5,10 +5,11 @@
 // Every KPI created here starts as a draft (is_draft = 1): it shows a "D" badge
 // and stays out of performance records until its first Save in the KPI editor
 // (PATCH /api/library-kpis/[id] clears the flag and syncs it in).
+import { randomUUID } from "node:crypto";
 import { DEFAULT_THRESHOLDS } from "@/lib/kpi/progress";
 
 export const LIBRARY_KPI_INSERT_COLUMNS = `
-  set_id, name, description, category_id, routine_category_id,
+  set_id, series_id, name, description, category_id, routine_category_id,
   edpex_topic_id, edpex_area_id, edpex_indicator_code, kpi_type,
   ranking_code, ranking_number,
   data_collect_method,
@@ -22,6 +23,7 @@ export const LIBRARY_KPI_INSERT_PLACEHOLDERS = LIBRARY_KPI_INSERT_COLUMNS.split(
   .join(",");
 
 export interface LibraryKpiInsertInput {
+  seriesId?: string | null;
   name: string;
   description?: string | null;
   categoryId?: string | null;
@@ -57,6 +59,7 @@ export function libraryKpiInsertValues(
 ): unknown[] {
   return [
     setId,
+    b.seriesId?.trim() || randomUUID(),
     b.name.trim(),
     b.description?.trim() || null,
     b.categoryId || null,
