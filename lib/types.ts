@@ -436,6 +436,33 @@ export interface LibraryMetric {
 
 export type MetricTargetMode = "none" | "inherit_parent" | "manual";
 
+export interface KpiSeriesMember {
+  kpiId: number;
+  setId: number;
+  setName: string;
+  startYear: number;
+  endYear: number;
+  setStatus: StrategicSetStatus;
+  rankingCode: string | null;
+  name: string;
+  kpiType: KpiType;
+  unit: string | null;
+  isDraft: boolean;
+}
+
+export interface KpiSeriesCandidate {
+  kpiId: number;
+  seriesId: string;
+  setId: number;
+  setName: string;
+  startYear: number;
+  endYear: number;
+  rankingCode: string | null;
+  name: string;
+  kpiType: KpiType;
+  unit: string | null;
+}
+
 // ── Persisted formula engine (distinct from the in-memory Formula* above,
 //    which the legacy /formulas pages still use). Numeric BIGINT ids. ──────────
 export interface FormulaRecord {

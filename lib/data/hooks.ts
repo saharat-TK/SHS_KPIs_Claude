@@ -51,6 +51,7 @@ import {
   kpiCategoriesRepo,
   kpiTypesRepo,
   kpisRepo,
+  kpiSeriesRepo,
   libraryKpisRepo,
   libraryMetricsRepo,
   measurementsRepo,
@@ -98,6 +99,8 @@ export const qk = {
   strategicSet: (id: number) => ["strategicSets", id] as const,
   libraryKpis: (setId: number) => ["libraryKpis", setId] as const,
   libraryKpi: (id: number) => ["libraryKpi", id] as const,
+  kpiSeriesMembers: (seriesId: string) => ["kpiSeries", "members", seriesId] as const,
+  kpiSeriesCandidates: (excludeSetId: number) => ["kpiSeries", "candidates", excludeSetId] as const,
   libraryMetrics: (kpiId: number) => ["libraryMetrics", kpiId] as const,
   performanceRecords: ["performanceRecords"] as const,
   performanceRecord: (id: number) => ["performanceRecords", id] as const,
@@ -738,6 +741,37 @@ export function useSaveLibraryKpiTargets() {
       libraryKpisRepo.saveTargets(id, targets),
     meta: { toast: "Targets saved" },
     onSuccess: (_d, { id }) => qc.invalidateQueries({ queryKey: qk.libraryKpi(id) }),
+  });
+}
+
+export const useKpiSeriesMembers = (seriesId: string | undefined) =>
+  useQuery({
+    queryKey: qk.kpiSeriesMembers(seriesId ?? ""),
+    queryFn: () => kpiSeriesRepo.members(seriesId!),
+    enabled: !!seriesId,
+  });
+
+export const useKpiSeriesCandidates = (
+  excludeSetId: number,
+  opts?: { enabled?: boolean },
+) =>
+  useQuery({
+    queryKey: qk.kpiSeriesCandidates(excludeSetId),
+    queryFn: () => kpiSeriesRepo.candidates(excludeSetId),
+    enabled: (opts?.enabled ?? true) && Number.isFinite(excludeSetId) && excludeSetId > 0,
+  });
+
+export function useUpdateLibraryKpiSeries(setId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, seriesId }: { id: number; seriesId: string }) =>
+      libraryKpisRepo.updateSeries(id, seriesId),
+    meta: { toast: "KPI continuity updated" },
+    onSuccess: (_d, { id }) => {
+      qc.invalidateQueries({ queryKey: qk.libraryKpi(id) });
+      qc.invalidateQueries({ queryKey: qk.libraryKpis(setId) });
+      qc.invalidateQueries({ queryKey: ["kpiSeries"] });
+    },
   });
 }
 

@@ -250,6 +250,24 @@ const en = {
     subKpiCount: "{count} sub-KPI",
     subKpiCountPlural: "{count} sub-KPIs",
     leafKpi: "Leaf KPI (direct entry)",
+    continuityTitle: "Strategic Set Continuity",
+    continuitySubtitle:
+      "Links the same KPI across 5-year sets even when its No., category, or name changes.",
+    continuityOnlyThisSet: "Not linked to any other strategic set yet.",
+    continuityLinkedCount: "Linked across {count} strategic sets",
+    continuityLinkButton: "Link to another set",
+    continuityUnlinkButton: "Unlink",
+    continuityUnlinkTitle: "Start a new KPI series?",
+    continuityUnlinkMessage:
+      "This KPI will no longer be linked to its earlier or later strategic sets for cross-set history. Existing recorded progress is kept.",
+    continuityUnlinkConfirm: "Unlink KPI",
+    continuityModalTitle: "Link to KPI in Another Set",
+    continuityModalSubtitle:
+      "Choose the matching KPI from another strategic set so their results carry on together.",
+    continuitySearchPlaceholder: "Search by set, No., or KPI name…",
+    continuityNoCandidates: "No linkable KPIs found in other strategic sets.",
+    continuityLinkAction: "Link KPI",
+    continuityCancel: "Cancel",
     noSubKpisAggregate:
       "No sub-KPIs to aggregate — add component metrics below to derive a value.",
     previewFrom: "Preview from {count} sub-KPI · 5-year targets",
@@ -558,6 +576,24 @@ const th: Dictionary = {
     subKpiCount: "KPI ย่อย {count} รายการ",
     subKpiCountPlural: "KPI ย่อย {count} รายการ",
     leafKpi: "KPI ปลายทาง (กรอกโดยตรง)",
+    continuityTitle: "ความต่อเนื่องข้ามชุดยุทธศาสตร์",
+    continuitySubtitle:
+      "เชื่อมโยง KPI เดียวกันข้ามชุดแผน 5 ปี แม้รหัสลำดับ หมวดหมู่ หรือชื่อจะเปลี่ยนไป",
+    continuityOnlyThisSet: "ยังไม่ได้เชื่อมโยงกับชุดยุทธศาสตร์อื่น",
+    continuityLinkedCount: "เชื่อมโยงข้าม {count} ชุดยุทธศาสตร์",
+    continuityLinkButton: "เชื่อมโยงกับชุดอื่น",
+    continuityUnlinkButton: "ยกเลิกการเชื่อมโยง",
+    continuityUnlinkTitle: "เริ่มชุดความต่อเนื่องใหม่หรือไม่?",
+    continuityUnlinkMessage:
+      "KPI นี้จะไม่เชื่อมโยงกับชุดยุทธศาสตร์ก่อนหน้าหรือถัดไปสำหรับประวัติข้ามชุด ข้อมูลผลการดำเนินงานที่บันทึกไว้จะยังคงอยู่",
+    continuityUnlinkConfirm: "ยกเลิกการเชื่อมโยง",
+    continuityModalTitle: "เชื่อมโยงกับ KPI ในชุดยุทธศาสตร์อื่น",
+    continuityModalSubtitle:
+      "เลือก KPI ที่ตรงกันจากชุดยุทธศาสตร์อื่นเพื่อให้ผลการดำเนินงานต่อเนื่องกัน",
+    continuitySearchPlaceholder: "ค้นหาตามชื่อชุด รหัสลำดับ หรือชื่อ KPI…",
+    continuityNoCandidates: "ไม่พบ KPI ที่สามารถเชื่อมโยงได้ในชุดยุทธศาสตร์อื่น",
+    continuityLinkAction: "เชื่อมโยง",
+    continuityCancel: "ยกเลิก",
     noSubKpisAggregate:
       "ไม่มี KPI ย่อยให้รวม — เพิ่มตัวชี้วัดองค์ประกอบด้านล่างเพื่อคำนวณค่า",
     previewFrom: "ตัวอย่างจาก KPI ย่อย {count} รายการ · เป้าหมาย 5 ปี",
