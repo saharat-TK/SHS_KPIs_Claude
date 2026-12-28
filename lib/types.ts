@@ -504,6 +504,21 @@ export interface KpiSeriesHistory {
   hasYearOverlap: boolean;
 }
 
+export interface ContinuousDataTablePayload {
+  records: {
+    id: number;
+    sourceSetId: number;
+    name: string;
+    startYear: number;
+    endYear: number;
+    status: PerformanceStatus;
+    isHidden: boolean;
+  }[];
+  kpis: PerfKpi[];
+  metrics: (PerfMetric & { recordId: number })[];
+  categories: KpiCategoryRecord[];
+}
+
 // ── Persisted formula engine (distinct from the in-memory Formula* above,
 //    which the legacy /formulas pages still use). Numeric BIGINT ids. ──────────
 export interface FormulaRecord {

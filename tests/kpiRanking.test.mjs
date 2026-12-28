@@ -30,6 +30,8 @@ const KPI_TYPES = [
 test("kpiTypeRankingPrefix maps Strategic/Operational/Routine and falls back for custom types", () => {
   assert.equal(kpiTypeRankingPrefix("strategic", KPI_TYPES), "K");
   assert.equal(kpiTypeRankingPrefix("operational", KPI_TYPES), "O");
+  assert.equal(kpiTypeRankingPrefix("operational", KPI_TYPES).charCodeAt(0), 0x4f);
+  assert.equal(kpiTypeRankingPrefix("Operational", KPI_TYPES), "O");
   assert.equal(kpiTypeRankingPrefix("routine", KPI_TYPES), "R");
   assert.equal(kpiTypeRankingPrefix("innovation", KPI_TYPES), "I");
   assert.equal(kpiTypeRankingPrefix("custom_unknown"), "C");

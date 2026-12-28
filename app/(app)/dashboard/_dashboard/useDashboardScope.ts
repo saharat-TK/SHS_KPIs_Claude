@@ -12,6 +12,8 @@ import {
 import { KPI_TYPES, type PerformanceRecord } from "@/lib/types";
 import {
   ALL_KPI_TYPES,
+  NO_EDPEX_TOPIC,
+  UNCATEGORISED,
   categoriesForAllTypes,
   countByType,
   groupByEdpexTopic,
@@ -19,9 +21,11 @@ import {
   kpisInGroup,
   kpisOfType,
   pickActiveRecord,
+  pickDefaultPeriod,
   type DashboardKpi,
 } from "@/lib/kpi/dashboard";
 import { openQuartersForYear } from "@/lib/kpi/performancePeriods";
+import { useT } from "@/lib/i18n/useT";
 import { DEFAULT_KPI_TYPE, useDashboardFilters } from "./useDashboardFilters";
 
 /**
@@ -31,8 +35,9 @@ import { DEFAULT_KPI_TYPE, useDashboardFilters } from "./useDashboardFilters";
  * Data Table page so the two can never disagree about what a filter means.
  */
 export function useDashboardScope() {
+  const t = useT();
   const filters = useDashboardFilters();
-  const { recordId, year, group, type, groupBy } = filters;
+  const { recordId, group, type, groupBy, hasExplicitYear, hasExplicitQuarter } = filters;
   const recordsQ = usePerformanceRecords();
   const kpiTypesQ = useKpiTypes();
 
@@ -55,6 +60,13 @@ export function useDashboardScope() {
   const kpis = useMemo<DashboardKpi[]>(() => kpisQ.data ?? [], [kpisQ.data]);
   const setCategories = useMemo(() => categoriesQ.data ?? [], [categoriesQ.data]);
 
+  const defaultPeriod = useMemo(
+    () => pickDefaultPeriod(periodsQ.data, kpis),
+    [periodsQ.data, kpis],
+  );
+  const year = hasExplicitYear ? filters.year : defaultPeriod.year;
+  const quarter = hasExplicitQuarter ? filters.quarter : defaultPeriod.quarter;
+
   // The type toggle's options come from the kpi_type table rather than a
   // constant so a type added there gets an option instead of vanishing from
   // every view. KPI_TYPES is the loading fallback, the same idiom the library
@@ -72,15 +84,20 @@ export function useDashboardScope() {
   // "All" leads the toggle: every KPI of the record, whatever its type.
   const kpiTypeItems = useMemo(
     () => [
-      { id: ALL_KPI_TYPES, label: "All", count: kpis.length, disabled: kpis.length === 0 },
-      ...kpiTypeOptions.map((t) => ({
-        id: t.id,
-        label: t.label,
-        count: typeCounts[t.id] ?? 0,
-        disabled: (typeCounts[t.id] ?? 0) === 0,
+      {
+        id: ALL_KPI_TYPES,
+        label: t("dashboard.filters.allTypes"),
+        count: kpis.length,
+        disabled: kpis.length === 0,
+      },
+      ...kpiTypeOptions.map((item) => ({
+        id: item.id,
+        label: item.label,
+        count: typeCounts[item.id] ?? 0,
+        disabled: (typeCounts[item.id] ?? 0) === 0,
       })),
     ],
-    [kpiTypeOptions, typeCounts, kpis.length],
+    [kpiTypeOptions, typeCounts, kpis.length, t],
   );
   // A ?t= naming a type this deployment does not have would scope the page to
   // nothing, so fall back rather than render an empty view.
@@ -104,7 +121,15 @@ export function useDashboardScope() {
         };
   }, [kpis, activeType, groupBy, edpexQ.data, setCategories]);
 
-  const groups = useMemo(() => groupsInUse(typed, categories), [typed, categories]);
+  const groups = useMemo(
+    () =>
+      groupsInUse(typed, categories).map((g) => {
+        if (g.id === UNCATEGORISED) return { ...g, label: t("dashboard.filters.uncategorised") };
+        if (g.id === NO_EDPEX_TOPIC) return { ...g, label: t("dashboard.filters.noEdpexTopic") };
+        return g;
+      }),
+    [typed, categories, t],
+  );
   // A group the record no longer has (after switching records or types) would
   // silently filter everything away, so fall back to All.
   const activeGroup = group !== "all" && !groups.some((g) => g.id === group) ? "all" : group;
@@ -115,6 +140,8 @@ export function useDashboardScope() {
 
   return {
     ...filters,
+    year,
+    quarter,
     recordsQ,
     kpisQ,
     record,

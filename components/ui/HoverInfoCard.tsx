@@ -50,7 +50,11 @@ export function HoverInfoCard({
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
-  const [position, setPosition] = useState({ left: 12, top: 12 });
+  const [position, setPosition] = useState<{ left: number; top: number; placeAbove: boolean }>({
+    left: 12,
+    top: 12,
+    placeAbove: false,
+  });
   const panelId = useId();
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -80,9 +84,13 @@ export function HoverInfoCard({
     const rect = anchorRef.current?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(panelWidth, window.innerWidth - 24);
+    const estimatedHeight = 240;
+    const placeAbove =
+      rect.bottom + estimatedHeight > window.innerHeight && rect.top > estimatedHeight;
     setPosition({
       left: Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12)),
-      top: Math.min(rect.bottom + 8, window.innerHeight - 12),
+      top: placeAbove ? Math.max(12, rect.top - 8) : Math.min(rect.bottom + 8, window.innerHeight - 12),
+      placeAbove,
     });
   }, [panelWidth]);
 
@@ -120,9 +128,14 @@ export function HoverInfoCard({
           <div
             id={panelId}
             role="tooltip"
-            style={{ ...position, width: Math.min(panelWidth, window.innerWidth - 24) }}
+            style={{
+              left: position.left,
+              top: position.top,
+              width: Math.min(panelWidth, window.innerWidth - 24),
+            }}
             className={cn(
-              "fixed z-[90] max-w-[calc(100vw-24px)] animate-pop-in rounded-lg border border-cyan-500 bg-cyan-900 p-md text-white shadow-lg motion-reduce:animate-none",
+              "fixed z-[90] max-w-[calc(100vw-24px)] animate-pop-in rounded-xl border border-white/15 bg-[#1e2321] p-md text-white shadow-xl motion-reduce:animate-none",
+              position.placeAbove && "-translate-y-full",
               panelInteractive ? "pointer-events-auto" : "pointer-events-none",
             )}
             onMouseEnter={panelInteractive ? openNow : undefined}

@@ -37,7 +37,7 @@ export function Tabs({
         // which a scroll container would clip.
         variant === "filled"
           ? "items-stretch overflow-x-auto scroll-thin"
-          : "items-center border-b border-hairline",
+          : "items-center border-b border-hairline overflow-x-auto scroll-thin flex-nowrap",
         className,
       )}
       role="tablist"
@@ -56,7 +56,7 @@ export function Tabs({
               // text-left overrides the browser's default centered button text,
               // which otherwise centers a long label's wrapped second line
               // instead of keeping it flush with the first.
-              "px-md py-sm text-label-md text-left transition-colors inline-flex items-center gap-xs",
+              "px-md py-sm text-label-md text-left transition-colors inline-flex items-center gap-xs whitespace-nowrap shrink-0",
               t.hidden && "invisible pointer-events-none",
               variant === "underline"
                 ? on

@@ -231,7 +231,7 @@ export function KpiSeriesHistoryCard({
                         {p.recordName}
                       </Link>
                     </td>
-                    <td className="px-sm py-xs font-mono whitespace-nowrap text-mute">
+                    <td className="px-sm py-xs font-sans font-medium tabular-nums whitespace-nowrap text-mute">
                       {p.rankingCode ?? "—"}
                     </td>
                     <td className="px-sm py-xs text-right whitespace-nowrap">

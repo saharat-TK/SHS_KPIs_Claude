@@ -463,7 +463,7 @@ function SetDetail() {
               <tbody>
                 {sortedRows.map((k) => (
                   <Tr key={k.id} onClick={() => setSelectedKpiId(k.id)}>
-                    <Td className="w-[72px] font-mono whitespace-nowrap">
+                    <Td className="w-[72px] font-sans font-medium tabular-nums whitespace-nowrap">
                       {k.rankingCode ? (
                         k.rankingCode
                       ) : (
@@ -829,7 +829,7 @@ function CreateKpiModal({
               value={generatedRankingCode ?? ""}
               readOnly
               placeholder="e.g. K1-1"
-              className="font-mono bg-surface-soft text-on-surface"
+              className="font-sans font-medium tabular-nums tracking-wide bg-surface-soft text-on-surface"
             />
             {duplicateKpi && generatedRankingCode && (
               <p className="text-caption-sm text-warning mt-tiny">

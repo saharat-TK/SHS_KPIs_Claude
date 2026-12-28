@@ -28,7 +28,7 @@ import type { RecordingState } from "@/lib/kpi/dashboard";
 // takes SVG paint values, not class names. Keep them in step with the theme.
 const INK = "#1a1c1c";
 const MUTE = "#757575";
-const GRID = "#cccccc";
+const GRID = "#e5e7eb";
 const PRIMARY = "#416900";
 const PRIMARY_BRIGHT = "#76b900";
 const WARNING = "#df6500";
@@ -48,8 +48,18 @@ const TOOLTIP = {
   labelStyle: { color: INK, fontWeight: 700 },
 } as const;
 
-/** Series palette for multi-line charts, primary first. */
-const SERIES = [PRIMARY_BRIGHT, LINK_BLUE, WARNING, PRIMARY, ERROR];
+/** Series palette for multi-line charts, primary first. Expanded to 8 distinct
+ *  hues so multi-group views do not recycle colours unnecessarily. */
+const SERIES = [
+  "#3f8500",
+  "#2563eb",
+  "#d97706",
+  "#7c3aed",
+  "#0891b2",
+  "#e11d48",
+  "#65a30d",
+  "#475569",
+];
 
 export const HEALTH_FILL: Record<Health | "no_data", string> = {
   healthy: PRIMARY_BRIGHT,
@@ -86,11 +96,15 @@ function ChartReveal({
   height,
   replay,
   variant = "wipe",
+  animateOnChange = true,
   children,
 }: {
   height: number;
   replay: unknown;
   variant?: "wipe" | "pop";
+  /** When false, only the initial mount animates; subsequent data changes update
+   *  in place so filter switching feels instantaneous. */
+  animateOnChange?: boolean;
   children: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
@@ -99,7 +113,7 @@ function ChartReveal({
   if (!ready) return <div style={{ height }} />;
   return (
     <div
-      key={JSON.stringify(replay)}
+      key={animateOnChange ? JSON.stringify(replay) : undefined}
       className={
         reduced
           ? undefined
@@ -273,6 +287,7 @@ export function AchievementTrendChart({
   xKey,
   lines,
   activeKey,
+  targetLabel = "100%",
   height = 260,
 }: {
   data: Record<string, string | number>[];
@@ -281,15 +296,23 @@ export function AchievementTrendChart({
   /** The x value (e.g. "Q3") to highlight on the axis — the quarter currently
    *  selected elsewhere on the page. Omit to highlight nothing. */
   activeKey?: string;
+  /** Label shown beside the 100% dashed reference line. */
+  targetLabel?: string;
   height?: number;
 }) {
   const hatchId = useId();
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+
+  const toggleFocus = (dataKey: string) => {
+    setFocusedKey((curr) => (curr === dataKey ? null : dataKey));
+  };
+
   return (
-    <ChartReveal height={height} replay={data}>
+    <ChartReveal height={height} replay={data} animateOnChange={false}>
       <ResponsiveContainer width="100%" height={height}>
         <AreaChart
           data={data}
-          margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+          margin={{ top: 14, right: 12, bottom: 0, left: 0 }}
         >
           <defs>
             <pattern
@@ -299,8 +322,8 @@ export function AchievementTrendChart({
               height={7}
               patternTransform="rotate(45)"
             >
-              <rect width={7} height={7} fill={PRIMARY_BRIGHT} fillOpacity={0.08} />
-              <line x1={0} y1={0} x2={0} y2={7} stroke={PRIMARY_BRIGHT} strokeOpacity={0.4} strokeWidth={2} />
+              <rect width={7} height={7} fill={SERIES[0]} fillOpacity={0.07} />
+              <line x1={0} y1={0} x2={0} y2={7} stroke={SERIES[0]} strokeOpacity={0.28} strokeWidth={2} />
             </pattern>
           </defs>
           <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
@@ -318,19 +341,42 @@ export function AchievementTrendChart({
             width={46}
           />
           <Tooltip {...TOOLTIP_DARK} formatter={(v: number) => `${v}%`} />
-          <Legend wrapperStyle={{ fontSize: 14 }} />
-          <ReferenceLine y={100} stroke={PRIMARY} strokeDasharray="4 4" />
-          {lines.map((l, i) =>
-            i === 0 ? (
+          <Legend
+            wrapperStyle={{ fontSize: 13, cursor: lines.length > 1 ? "pointer" : "default" }}
+            onClick={(entry) => {
+              if (lines.length <= 1) return;
+              const key = typeof entry?.dataKey === "string" ? entry.dataKey : null;
+              if (key) toggleFocus(key);
+            }}
+          />
+          <ReferenceLine
+            y={100}
+            stroke={PRIMARY}
+            strokeDasharray="4 4"
+            label={{
+              value: targetLabel,
+              position: "insideTopRight",
+              fill: PRIMARY,
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          />
+          {lines.map((l, i) => {
+            const dimmed = focusedKey != null && focusedKey !== l.key;
+            const strokeOpacity = dimmed ? 0.18 : 1;
+            const fillOpacity = dimmed ? 0.08 : 1;
+            return i === 0 ? (
               <Area
                 key={l.key}
                 type="monotone"
                 dataKey={l.key}
                 name={l.label}
                 stroke={SERIES[0]}
-                strokeWidth={2.5}
+                strokeWidth={focusedKey === l.key ? 3 : 2.5}
+                strokeOpacity={strokeOpacity}
                 fill={`url(#${hatchId})`}
-                dot={{ r: 2.5, strokeWidth: 0, fill: SERIES[0] }}
+                fillOpacity={fillOpacity}
+                dot={{ r: 3, strokeWidth: 0, fill: SERIES[0], fillOpacity: strokeOpacity }}
                 activeDot={{ r: 5 }}
                 connectNulls
                 {...NO_RECHARTS_ANIMATION}
@@ -342,14 +388,15 @@ export function AchievementTrendChart({
                 dataKey={l.key}
                 name={l.label}
                 stroke={SERIES[i % SERIES.length]}
-                strokeWidth={2}
-                dot={{ r: 2 }}
-                activeDot={{ r: 4 }}
+                strokeWidth={focusedKey === l.key ? 3 : 2}
+                strokeOpacity={strokeOpacity}
+                dot={{ r: 2.5, fillOpacity: strokeOpacity }}
+                activeDot={{ r: 5 }}
                 connectNulls
                 {...NO_RECHARTS_ANIMATION}
               />
-            ),
-          )}
+            );
+          })}
         </AreaChart>
       </ResponsiveContainer>
     </ChartReveal>
@@ -508,17 +555,28 @@ export function RecordingDonut({
 /** Achievement per year against the 100% target line, across the record's span. */
 export function TargetVsActualChart({
   data,
+  achievedLabel = "Achieved",
+  targetLabel = "Target",
   height = 260,
 }: {
   data: { year: string; achievement: number | null; target: number }[];
+  achievedLabel?: string;
+  targetLabel?: string;
   height?: number;
 }) {
+  const barColor = (achievement: number | null) => {
+    if (achievement == null) return SURFACE_DIM;
+    if (achievement >= 100) return "#3f8500";
+    if (achievement >= 70) return "#d97706";
+    return "#dc2626";
+  };
+
   return (
-    <ChartReveal height={height} replay={data}>
+    <ChartReveal height={height} replay={data} animateOnChange={false}>
       <ResponsiveContainer width="100%" height={height}>
         <ComposedChart
           data={data}
-          margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
+          margin={{ top: 14, right: 12, bottom: 0, left: 0 }}
         >
           <CartesianGrid stroke={GRID} strokeDasharray="3 3" vertical={false} />
           <XAxis
@@ -536,32 +594,26 @@ export function TargetVsActualChart({
           />
           <Tooltip
             {...TOOLTIP_DARK}
-            cursor={{ fill: "#f3f3f4" }}
+            cursor={{ fill: "#f3f4f6" }}
             formatter={(v: number) => `${v}%`}
           />
-          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <Legend wrapperStyle={{ fontSize: 13 }} />
           <Bar
             dataKey="achievement"
-            name="Achieved"
-            fill={PRIMARY}
-            radius={[2, 2, 0, 0]}
+            name={achievedLabel}
+            fill={SERIES[0]}
+            radius={[6, 6, 0, 0]}
+            maxBarSize={48}
             {...NO_RECHARTS_ANIMATION}
           >
             {data.map((d) => (
-              <Cell
-                key={d.year}
-                fill={
-                  d.achievement != null && d.achievement >= 100
-                    ? PRIMARY_BRIGHT
-                    : PRIMARY
-                }
-              />
+              <Cell key={d.year} fill={barColor(d.achievement)} />
             ))}
           </Bar>
           <Line
             type="monotone"
             dataKey="target"
-            name="Target"
+            name={targetLabel}
             stroke={WARNING}
             strokeWidth={2}
             strokeDasharray="5 4"

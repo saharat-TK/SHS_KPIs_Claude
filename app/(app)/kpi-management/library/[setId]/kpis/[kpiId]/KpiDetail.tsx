@@ -662,7 +662,7 @@ export function KpiDetailBody({
                       value={generatedRankingCode ?? ""}
                       readOnly
                       placeholder={t("kpiDetail.rankingCodePlaceholder")}
-                      className="font-mono bg-surface-soft text-on-surface"
+                      className="font-sans font-medium tabular-nums tracking-wide bg-surface-soft text-on-surface"
                     />
                     {duplicateKpi && generatedRankingCode && (
                       <p className="text-caption-sm text-warning mt-tiny">

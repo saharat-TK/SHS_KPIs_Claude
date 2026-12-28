@@ -17,6 +17,7 @@ import {
   type DashboardKpi,
 } from "./dashboard.ts";
 import { DEFAULT_THRESHOLDS, healthOf, type Health } from "./progress.ts";
+import { compareKpiRanking } from "./ranking.ts";
 import { toCsv, UTF8_BOM } from "../csv.ts";
 
 /** How many years a performance record spans. */
@@ -34,6 +35,7 @@ export interface YearCell {
 
 export interface DataTableRow {
   id: number;
+  rankingCode?: string | null;
   name: string;
   unit: string | null;
   fiveYearTarget: number | null;
@@ -173,12 +175,14 @@ export function buildDataTable(args: {
     });
   const toTableKpi = (k: DashboardKpi): DataTableKpi => ({
     id: k.id,
+    rankingCode: k.rankingCode ?? null,
     name: k.name,
     unit: k.unit,
     fiveYearTarget: k.fiveYearTarget ?? null,
     years: yearCells(k, quarter, yearCount),
     subKpis: (metrics.get(k.id) ?? []).map((m) => ({
       id: m.id,
+      rankingCode: null,
       name: m.name,
       unit: m.unit,
       fiveYearTarget: m.fiveYearTarget ?? null,
@@ -210,7 +214,7 @@ export function buildDataTable(args: {
   return groups
     .map((g): DataTableGroup => {
       const members = [...kpisInGroup(kpis, g.id, categories)].sort((a, b) =>
-        NAME_ORDER.compare(a.name, b.name),
+        compareKpiRanking(a, b, "asc"),
       );
       const group: DataTableGroup = section(g.id, g.label, members);
       const topic = g.id === NO_EDPEX_TOPIC ? undefined : edpexCatalog?.find((t) => t.id === g.id);

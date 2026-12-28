@@ -1,5 +1,6 @@
 import type {
   AcademicCatalog,
+  ContinuousDataTablePayload,
   EdpexTopic,
   Committee,
   CommitteeMembership,
@@ -625,6 +626,14 @@ export const kpiSeriesRepo = {
     jsonOrThrow(
       await fetch(`/api/kpi-series/${encodeURIComponent(seriesId)}/history`),
       "Failed to load KPI history across sets",
+    ),
+};
+
+export const dataTableRepo = {
+  continuous: async (): Promise<ContinuousDataTablePayload> =>
+    jsonOrThrow(
+      await fetch("/api/data-table/continuous"),
+      "Failed to load continuous data table",
     ),
 };
 

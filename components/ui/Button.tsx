@@ -14,7 +14,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-primary-container hover:bg-primary-dark text-on-tertiary shadow-sm disabled:bg-surface-dim disabled:text-mute",
+    "bg-primary hover:bg-[#335300] text-on-primary shadow-sm disabled:bg-surface-dim disabled:text-mute",
   secondary:
     "bg-surface-container-high hover:bg-surface-container-highest text-on-surface",
   outline:
