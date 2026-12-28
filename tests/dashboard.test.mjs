@@ -26,6 +26,8 @@ import {
   ALL_KPI_TYPES,
   categoriesForAllTypes,
   UNCATEGORISED,
+  pickDefaultPeriod,
+  needsAttention,
 } from "../lib/kpi/dashboard.ts";
 import { valueAsOfQuarter } from "../lib/kpi/progress.ts";
 import { subKpiDensity } from "../app/(app)/dashboard/_dashboard/subKpiDensity.ts";
@@ -793,4 +795,64 @@ test("the All view lists Strategic groups before Routine ones, each in order", (
     groupsInUse(all, categoriesForAllTypes(categories)).map((g) => g.id),
     ["student_success", "research_output", "routine_area_2"],
   );
+});
+
+// ── pickDefaultPeriod ───────────────────────────────────────────────────────
+
+test("pickDefaultPeriod prefers the latest open recording period", () => {
+  const periods = [
+    { yearNo: 1, quarterNo: 4, isOpen: true },
+    { yearNo: 2, quarterNo: 2, isOpen: true },
+    { yearNo: 2, quarterNo: 3, isOpen: false },
+  ];
+  const kpis = [kpi({ progress: [q(3, 1, 50)] })];
+  assert.deepEqual(pickDefaultPeriod(periods, kpis), { year: 2, quarter: 2 });
+});
+
+test("pickDefaultPeriod falls back to latest recorded quarter when none are open", () => {
+  const periods = [{ yearNo: 1, quarterNo: 1, isOpen: false }];
+  const kpis = [
+    kpi({ id: 1, progress: [q(1, 3, 20), q(2, 1, 40)] }),
+    kpi({ id: 2, progress: [q(2, 2, null), q(1, 4, 90)] }),
+  ];
+  assert.deepEqual(pickDefaultPeriod(periods, kpis), { year: 2, quarter: 1 });
+});
+
+test("pickDefaultPeriod defaults to Year 1 Q4 when nothing is open or recorded", () => {
+  assert.deepEqual(pickDefaultPeriod(undefined, []), { year: 1, quarter: 4 });
+  assert.deepEqual(pickDefaultPeriod([], [kpi()]), { year: 1, quarter: 4 });
+});
+
+// ── needsAttention ──────────────────────────────────────────────────────────
+
+test("needsAttention filters to at_risk, missing, and watch and orders by priority", () => {
+  const kpis = [
+    kpi({ id: 1, name: "Healthy KPI", progress: [q(1, 4, 100)] }),
+    kpi({ id: 2, name: "Watch High", progress: [q(1, 4, 75)] }),
+    kpi({ id: 3, name: "Watch Low", progress: [q(1, 4, 62)] }),
+    kpi({ id: 4, name: "Missing B" }),
+    kpi({ id: 5, name: "Missing A" }),
+    kpi({ id: 6, name: "Risk Mid", progress: [q(1, 4, 45)] }),
+    kpi({ id: 7, name: "Risk Low", progress: [q(1, 4, 10)] }),
+  ];
+  const items = needsAttention(kpis, 1, 4);
+  assert.deepEqual(
+    items.map((i) => i.name),
+    ["Risk Low", "Risk Mid", "Missing A", "Missing B", "Watch Low", "Watch High"],
+  );
+  assert.equal(items[0].health, "at_risk");
+  assert.equal(items[2].recordingState, "missing");
+  assert.equal(items[4].health, "watch");
+});
+
+test("needsAttention excludes carried-forward healthy KPIs", () => {
+  const kpis = [
+    kpi({
+      id: 1,
+      name: "Annual Carried",
+      quarterlyTargetMode: "use_annual",
+      progress: [q(1, 2, 95)],
+    }),
+  ];
+  assert.deepEqual(needsAttention(kpis, 1, 4), []);
 });

@@ -732,7 +732,7 @@ function PerformanceRecordDetail() {
                       : null;
                   return (
                     <Tr key={k.id} onClick={() => setSelectedKpiId(k.id)}>
-                      <Td className={cn(SECONDARY_CELL, "font-mono whitespace-nowrap")}>
+                      <Td className={cn(SECONDARY_CELL, "font-sans font-medium tabular-nums whitespace-nowrap")}>
                         {k.rankingCode ? (
                           k.rankingCode
                         ) : (

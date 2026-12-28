@@ -1,8 +1,9 @@
 "use client";
 
-import { Card, CountUp } from "@/components/ui";
+import { CountUp } from "@/components/ui";
 import type { KpiStatus } from "@/lib/kpi/dashboard";
 import type { Health } from "@/lib/kpi/progress";
+import { useT } from "@/lib/i18n/useT";
 import { cn, formatNumber } from "@/lib/utils";
 import { AchievementBar } from "./AchievementBar";
 import { AchievementStatusIcon } from "./AchievementStatusIcon";
@@ -10,14 +11,15 @@ import { SubKpiHoverPreview } from "./SubKpiHoverPreview";
 import { subKpiDensity } from "./subKpiDensity";
 
 const HEATMAP_SURFACE: Record<Health, string> = {
-  healthy: "!border-[#bef264] !bg-[#bef264] text-lime-950",
-  watch: "!border-[#fdba74] !bg-[#fdba74] text-orange-950",
-  at_risk: "!border-[#fca5a5] !bg-[#fca5a5] text-red-950",
+  healthy: "border-success/30 bg-success/15 text-[#284400] hover:bg-success/25",
+  watch: "border-warning/35 bg-warning/15 text-[#7c3700] hover:bg-warning/25",
+  at_risk: "border-error/30 bg-error/15 text-[#93000a] hover:bg-error/25",
 };
 
-/** Two decimals, matching KpiDetailTable, so the same KPI reads identically on
- *  its tile and in the table. */
 const fmt = (n: number | null) => (n == null ? "—" : formatNumber(n, 2));
+
+const TILE_BASE =
+  "rounded-xl border border-black/[0.07] bg-surface-soft/70 text-left transition-all hover:border-primary/40 hover:bg-surface-lowest hover:shadow-card hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:hover:translate-y-0";
 
 function FullTile({
   status,
@@ -30,69 +32,71 @@ function FullTile({
   row: boolean;
   onOpenKpi: (kpiId: number) => void;
 }) {
+  const t = useT();
+  const actualLabel = t("dashboard.breakdown.actualShort");
+  const targetLabel = t("dashboard.breakdown.targetShort");
+
   return (
     <button
       type="button"
       onClick={() => onOpenKpi(status.kpiId)}
       title={status.name}
       className={cn(
-        "animate-fade-up rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
-        row && "h-[256px] w-[calc(50%-0.1875rem)] sm:w-[176px]",
+        TILE_BASE,
+        "flex h-full flex-col gap-xs p-md animate-fade-up",
+        row && "min-h-[212px] w-[calc(50%-0.25rem)] sm:w-[178px]",
       )}
       style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
     >
-      <Card className="flex h-full flex-col gap-xs p-md !border-0 shadow-md transition-shadow hover:shadow-lg">
-        <span className="text-utility-xs uppercase text-mute">K{index + 1}</span>
-        <span
-          className={cn(
-            row
-              ? // Reserve all five lines so ผล/เป้า start at the same height on every tile.
-                "line-clamp-5 min-h-[6.25em] text-[16px] leading-tight"
-              : "line-clamp-2 text-caption-sm",
-            "text-on-surface",
-          )}
-        >
-          {status.name}
-        </span>
-        {row ? (
-          <>
-            <div
-              className="mt-auto flex flex-col gap-tiny pt-xs text-utility-xs tabular-nums text-[#424242]"
-              title={`Recorded ${fmt(status.value)} against a Q target of ${fmt(status.quarterTarget)}${status.unit ? ` ${status.unit}` : ""}`}
-            >
-              <span>
-                <span className="font-bold">ผล</span>{" "}
-                {status.value == null ? "—" : <CountUp value={status.value} digits={2} />}
-                {status.unit ? ` ${status.unit}` : ""}
-              </span>
-              <span>
-                <span className="font-bold">เป้า</span>{" "}
-                {status.quarterTarget == null ? "—" : <CountUp value={status.quarterTarget} digits={2} />}
-                {status.unit ? ` ${status.unit}` : ""}
-              </span>
-            </div>
-            <div className="flex items-center justify-end gap-xs">
-              <AchievementStatusIcon pct={status.pct} size={26} />
-              <span className="text-body-sm font-bold tabular-nums text-on-surface lg:text-[31.25px] lg:leading-none">
-                {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
-              </span>
-            </div>
-          </>
-        ) : (
-          <div className="mt-auto flex flex-col gap-tiny pt-xs">
-            <AchievementBar pct={status.pct} health={status.health} size="sm" />
-            {(status.value != null || status.quarterTarget != null) && (
-              <span
-                className="truncate text-utility-xs font-normal tabular-nums text-mute"
-                title={`Recorded ${fmt(status.value)} against a Q target of ${fmt(status.quarterTarget)}${status.unit ? ` ${status.unit}` : ""}`}
-              >
-                {fmt(status.value)} / {fmt(status.quarterTarget)}
-                {status.unit ? ` ${status.unit}` : ""}
-              </span>
-            )}
-          </div>
+      <span className="text-utility-xs uppercase text-mute">K{index + 1}</span>
+      <span
+        className={cn(
+          row
+            ? "line-clamp-4 min-h-[5em] text-[14.5px] leading-snug"
+            : "line-clamp-2 text-caption-sm",
+          "font-medium text-on-surface",
         )}
-      </Card>
+      >
+        {status.name}
+      </span>
+      {row ? (
+        <>
+          <div
+            className="mt-auto flex flex-col gap-tiny pt-xs text-caption-sm tabular-nums text-mute"
+            title={`${fmt(status.value)} / ${fmt(status.quarterTarget)}${status.unit ? ` ${status.unit}` : ""}`}
+          >
+            <span className="truncate">
+              <span className="font-semibold text-on-surface/80">{actualLabel}</span>{" "}
+              {status.value == null ? "—" : <CountUp value={status.value} digits={2} />}
+              {status.unit ? ` ${status.unit}` : ""}
+            </span>
+            <span className="truncate">
+              <span className="font-semibold text-on-surface/80">{targetLabel}</span>{" "}
+              {status.quarterTarget == null ? "—" : <CountUp value={status.quarterTarget} digits={2} />}
+              {status.unit ? ` ${status.unit}` : ""}
+            </span>
+          </div>
+          <div className="flex items-center justify-end gap-xs pt-tiny">
+            <AchievementStatusIcon health={status.health} pct={status.pct} size={22} />
+            <span className="text-[26px] font-bold leading-none tabular-nums text-on-surface">
+              {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
+            </span>
+          </div>
+        </>
+      ) : (
+        <div className="mt-auto flex flex-col gap-tiny pt-xs">
+          <AchievementBar pct={status.pct} health={status.health} size="sm" />
+          {(status.value != null || status.quarterTarget != null) && (
+            <span
+              className="truncate text-utility-xs font-normal tabular-nums text-mute"
+              title={`${fmt(status.value)} / ${fmt(status.quarterTarget)}${status.unit ? ` ${status.unit}` : ""}`}
+            >
+              {fmt(status.value)} / {fmt(status.quarterTarget)}
+              {status.unit ? ` ${status.unit}` : ""}
+            </span>
+          )}
+        </div>
+      )}
     </button>
   );
 }
@@ -106,28 +110,29 @@ function CompactDetailTile({
   index: number;
   onOpenKpi: (kpiId: number) => void;
 }) {
+  const t = useT();
   return (
     <SubKpiHoverPreview status={status}>
       <button
         type="button"
         onClick={() => onOpenKpi(status.kpiId)}
         title={status.name}
-        className="h-full w-full min-w-0 animate-fade-up rounded-lg text-left transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:hover:scale-100"
+        className={cn(TILE_BASE, "flex h-full w-full min-w-0 flex-col gap-tiny p-sm animate-fade-up")}
         style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
       >
-        <Card className="flex h-full flex-col gap-tiny p-md !border-0 shadow-md transition-[box-shadow,background-color] hover:shadow-lg hover:!bg-cyan-50">
-          <span className="text-utility-xs uppercase text-mute">K{index + 1}</span>
-          <span className="line-clamp-2 text-[16px] leading-tight font-normal text-on-surface">{status.name}</span>
-          <div className="mt-auto flex flex-col gap-tiny">
-            <div className="flex flex-wrap items-center justify-end gap-xs">
-              <span className="text-[10px] font-normal text-on-surface">Achieved by</span>
-              <AchievementStatusIcon pct={status.pct} size={20} />
-              <span className="text-body-sm font-bold tabular-nums text-on-surface lg:text-[22.5px] lg:leading-none">
-                {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
-              </span>
-            </div>
-          </div>
-        </Card>
+        <span className="text-utility-xs uppercase text-mute">K{index + 1}</span>
+        <span className="line-clamp-2 text-[14px] font-medium leading-snug text-on-surface">
+          {status.name}
+        </span>
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-xs">
+          <span className="text-[11px] font-normal text-mute">
+            {t("dashboard.breakdown.achievedBy")}
+          </span>
+          <AchievementStatusIcon health={status.health} pct={status.pct} size={18} />
+          <span className="text-[20px] font-bold leading-none tabular-nums text-on-surface">
+            {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
+          </span>
+        </div>
       </button>
     </SubKpiHoverPreview>
   );
@@ -147,18 +152,18 @@ function CompactTile({
       <button
         type="button"
         onClick={() => onOpenKpi(status.kpiId)}
-        className="h-full w-full min-w-0 animate-fade-up rounded-lg text-left transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:hover:scale-100"
+        className={cn(TILE_BASE, "flex h-full w-full min-w-0 flex-col gap-tiny p-sm animate-fade-up")}
         style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
       >
-        <Card className="flex h-full flex-col gap-tiny p-xs !border-0 shadow-md transition-[box-shadow,background-color] hover:shadow-lg hover:!bg-cyan-50">
-          <span className="line-clamp-3 text-[16px] leading-tight text-on-surface">{status.name}</span>
-          <div className="mt-auto flex items-center justify-end gap-tiny">
-            <AchievementStatusIcon pct={status.pct} size={22} />
-            <span className="text-body-sm font-bold tabular-nums text-on-surface lg:text-[31.25px] lg:leading-none">
-              {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
-            </span>
-          </div>
-        </Card>
+        <span className="line-clamp-3 text-[13.5px] font-medium leading-snug text-on-surface">
+          {status.name}
+        </span>
+        <div className="mt-auto flex items-center justify-end gap-tiny">
+          <AchievementStatusIcon health={status.health} pct={status.pct} size={18} />
+          <span className="text-[20px] font-bold leading-none tabular-nums text-on-surface">
+            {status.pct == null ? "—" : <CountUp value={status.pct} suffix="%" />}
+          </span>
+        </div>
       </button>
     </SubKpiHoverPreview>
   );
@@ -173,7 +178,9 @@ function HeatmapTile({
   index: number;
   onOpenKpi: (kpiId: number) => void;
 }) {
-  const surface = status.health ? HEATMAP_SURFACE[status.health] : "!border-hairline !bg-surface-container-high text-mute";
+  const surface = status.health
+    ? HEATMAP_SURFACE[status.health]
+    : "border-black/10 bg-surface-container text-mute hover:bg-surface-container-high";
   return (
     <SubKpiHoverPreview status={status}>
       <button
@@ -181,7 +188,7 @@ function HeatmapTile({
         onClick={() => onOpenKpi(status.kpiId)}
         aria-label={`K${index + 1}: ${status.name}`}
         className={cn(
-          "aspect-square min-w-0 animate-fade-up rounded-lg border text-utility-xs font-bold transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:hover:scale-100",
+          "aspect-square min-w-0 animate-fade-up rounded-lg border text-utility-xs font-bold transition-all hover:shadow-card hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 motion-reduce:hover:translate-y-0",
           surface,
         )}
         style={{ animationDelay: `${Math.min(index, 8) * 30}ms` }}
@@ -192,10 +199,6 @@ function HeatmapTile({
   );
 }
 
-/**
- * Every KPI in the selected group as a compact tile, so a group's shape reads at
- * a glance before the charts and the table go into detail.
- */
 export function KpiMiniBars({
   statuses,
   onOpenKpi,
@@ -203,7 +206,6 @@ export function KpiMiniBars({
 }: {
   statuses: KpiStatus[];
   onOpenKpi: (kpiId: number) => void;
-  /** "grid" fills the selected category. "row" adapts density inside All Groups cards. */
   layout?: "grid" | "row";
 }) {
   const row = layout === "row";
@@ -211,12 +213,12 @@ export function KpiMiniBars({
   const layoutClass = !row
     ? "grid grid-cols-2 gap-sm md:grid-cols-3 xl:grid-cols-4"
     : density === "full"
-      ? "flex flex-wrap items-start gap-sm"
+      ? "flex flex-wrap items-stretch gap-sm"
       : density === "compact_detail"
-        ? "grid grid-cols-2 gap-tiny sm:grid-cols-5 lg:auto-rows-[125px]"
+        ? "grid grid-cols-2 gap-sm sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 lg:auto-rows-[122px]"
         : density === "compact"
-          ? "grid grid-cols-2 gap-tiny sm:grid-cols-5 lg:grid-cols-10 lg:auto-rows-[125px]"
-          : "grid grid-cols-5 gap-tiny pr-tiny sm:grid-cols-10 lg:max-h-[214px] lg:overflow-y-auto lg:scroll-thin";
+          ? "grid grid-cols-2 gap-xs sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 lg:auto-rows-[116px]"
+          : "grid grid-cols-5 gap-xs pr-tiny sm:grid-cols-8 lg:grid-cols-10 lg:max-h-[214px] lg:overflow-y-auto lg:scroll-thin";
 
   return (
     <div className={layoutClass}>

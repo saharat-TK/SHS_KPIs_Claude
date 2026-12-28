@@ -4,14 +4,8 @@ import type { ReactNode } from "react";
 import { HoverInfoCard } from "@/components/ui";
 import { AchievementBar } from "./AchievementBar";
 import type { KpiStatus } from "@/lib/kpi/dashboard";
+import { useT } from "@/lib/i18n/useT";
 import { formatNumber } from "@/lib/utils";
-
-const statusLabel = (status: KpiStatus) => {
-  if (status.health === "healthy") return "On target";
-  if (status.health === "watch") return "Watch";
-  if (status.health === "at_risk") return "At risk";
-  return status.value == null ? "No data" : "Ungraded";
-};
 
 const metric = (value: number | null, unit: string | null) =>
   value == null ? "—" : `${formatNumber(value, 2)}${unit ? ` ${unit}` : ""}`;
@@ -28,6 +22,14 @@ export function SubKpiHoverPreview({
   status: KpiStatus;
   children: ReactNode;
 }) {
+  const t = useT();
+  const statusLabel = () => {
+    if (status.health === "healthy") return t("dashboard.status.healthy");
+    if (status.health === "watch") return t("dashboard.status.watch");
+    if (status.health === "at_risk") return t("dashboard.status.at_risk");
+    return status.value == null ? t("dashboard.status.no_data") : t("dashboard.status.ungraded");
+  };
+
   return (
     <HoverInfoCard
       wrapperClassName="block h-full"
@@ -35,15 +37,15 @@ export function SubKpiHoverPreview({
         <>
           <p className="text-body-sm font-bold leading-snug">{status.name}</p>
           <div className="mt-sm grid grid-cols-2 gap-x-md gap-y-xs text-caption-sm">
-            <span className="text-cyan-100">ผล</span>
+            <span className="text-white/70">{t("dashboard.breakdown.actualShort")}</span>
             <span className="text-right tabular-nums">{metric(status.value, status.unit)}</span>
-            <span className="text-cyan-100">เป้า</span>
+            <span className="text-white/70">{t("dashboard.breakdown.targetShort")}</span>
             <span className="text-right tabular-nums">{metric(status.quarterTarget, status.unit)}</span>
-            <span className="text-cyan-100">Status</span>
-            <span className="text-right font-medium">{statusLabel(status)}</span>
+            <span className="text-white/70">{t("dashboard.breakdown.statusLabel")}</span>
+            <span className="text-right font-medium">{statusLabel()}</span>
           </div>
           <div className="mt-md flex items-baseline justify-between gap-sm text-caption-sm">
-            <span className="text-cyan-100">Achievement</span>
+            <span className="text-white/70">{t("dashboard.breakdown.achievementLabel")}</span>
             <span className="text-body-sm font-bold tabular-nums">
               {status.pct == null ? "—" : `${formatNumber(status.pct, 0)}%`}
             </span>

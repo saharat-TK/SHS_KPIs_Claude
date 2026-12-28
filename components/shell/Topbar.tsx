@@ -25,13 +25,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
       <div className="flex items-center gap-sm">
         <LanguageToggle />
-        <button
-          aria-label={t("topbar.notifications")}
-          className="relative text-mute hover:text-on-surface rounded p-sm hover:bg-surface-soft transition-colors"
-        >
-          <Icon name="notifications" size={22} />
-          <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-error" />
-        </button>
         <UserMenu />
       </div>
     </header>

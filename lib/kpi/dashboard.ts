@@ -46,6 +46,8 @@ export interface DashboardRecord {
 /** The slice of a PerfKpi the dashboard reads. A PerfKpi satisfies this. */
 export interface DashboardKpi {
   id: number;
+  seriesId?: string;
+  rankingCode?: string | null;
   name: string;
   unit: string | null;
   categoryId: string | null;
@@ -650,4 +652,105 @@ export function yearSeries(
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+// ── Default period & attention queue ─────────────────────────────────────────
+
+export interface PeriodLike {
+  yearNo: number;
+  quarterNo: number;
+  isOpen: boolean;
+}
+
+/**
+ * Pick the period the dashboard should open on when the URL does not pin ?y= /
+ * ?q=. Prefers the latest open recording period; otherwise the latest quarter
+ * that actually holds a recorded value; otherwise Year 1 Q4.
+ */
+export function pickDefaultPeriod(
+  periods: PeriodLike[] | undefined,
+  kpis: DashboardKpi[],
+): { year: number; quarter: number } {
+  const open = (periods ?? []).filter((p) => p.isOpen);
+  if (open.length > 0) {
+    const latest = open.slice().sort(
+      (a, b) => b.yearNo - a.yearNo || b.quarterNo - a.quarterNo,
+    )[0];
+    return { year: latest.yearNo, quarter: latest.quarterNo };
+  }
+
+  let best: { year: number; quarter: number } | null = null;
+  for (const k of kpis) {
+    for (const p of k.progress ?? []) {
+      if (p.progressValue == null) continue;
+      if (
+        !best ||
+        p.yearNo > best.year ||
+        (p.yearNo === best.year && p.quarterNo > best.quarter)
+      ) {
+        best = { year: p.yearNo, quarter: p.quarterNo };
+      }
+    }
+  }
+  return best ?? { year: 1, quarter: 4 };
+}
+
+export interface AttentionItem {
+  kpiId: number;
+  name: string;
+  categoryId: string | null;
+  pct: number | null;
+  health: Health | null;
+  recordingState: RecordingState;
+  value: number | null;
+  quarterTarget: number | null;
+  unit: string | null;
+}
+
+/**
+ * KPIs that deserve attention as of (yearNo, quarterNo): graded at_risk,
+ * missing any reading this year, or graded watch. Ordered so the sharpest
+ * issues always lead:
+ *   1. at_risk (lowest achievement % first)
+ *   2. missing (alphabetical by name)
+ *   3. watch (lowest achievement % first)
+ */
+export function needsAttention(
+  kpis: DashboardKpi[],
+  yearNo: number,
+  quarterNo: number,
+): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  for (const k of kpis) {
+    const status = kpiStatusAsOf(k, yearNo, quarterNo);
+    const rec = recordingStateAsOf(k, yearNo, quarterNo);
+    if (status.health === "at_risk" || status.health === "watch" || rec === "missing") {
+      items.push({
+        kpiId: status.kpiId,
+        name: status.name,
+        categoryId: status.categoryId,
+        pct: status.pct,
+        health: status.health,
+        recordingState: rec,
+        value: status.value,
+        quarterTarget: status.quarterTarget,
+        unit: status.unit,
+      });
+    }
+  }
+
+  const rank = (item: AttentionItem) => {
+    if (item.health === "at_risk") return 0;
+    if (item.recordingState === "missing") return 1;
+    return 2;
+  };
+  const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+  return items.sort((a, b) => {
+    const byRank = rank(a) - rank(b);
+    if (byRank !== 0) return byRank;
+    if (rank(a) === 1) return collator.compare(a.name, b.name);
+    const pctDiff = (a.pct ?? Infinity) - (b.pct ?? Infinity);
+    if (pctDiff !== 0) return pctDiff;
+    return collator.compare(a.name, b.name);
+  });
 }

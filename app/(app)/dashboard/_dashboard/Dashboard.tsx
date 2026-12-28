@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   PageHeader,
@@ -12,18 +12,19 @@ import {
   EmptyState,
   CountUp,
   Icon,
+  SegmentedControl,
   AchievementTrendChart,
-  RecordingDonut,
   TargetVsActualChart,
 } from "@/components/ui";
 import { useAuth } from "@/lib/auth/AuthContext";
+import { useT } from "@/lib/i18n/useT";
 import {
   categoryDetail,
   issuesAsOf,
+  needsAttention,
   quarterOverQuarterDelta,
   quarterSeries,
   recordingMix,
-  recordingSlices,
   statusesAsOf,
   summarize,
   targetsMet,
@@ -33,20 +34,26 @@ import { formatDate } from "@/lib/utils";
 import { DashboardFilterBar } from "./DashboardFilterBar";
 import { useDashboardScope } from "./useDashboardScope";
 import { GroupTabs, RecordPicker } from "./RecordPicker";
-import { HeadlineStats } from "./HeadlineStats";
-import { KpiDetailTable } from "./KpiDetailTable";
+import { HeadlineStats, type HeadlineQuickFilter } from "./HeadlineStats";
+import { NeedsAttentionCard } from "./NeedsAttentionCard";
+import { KpiDetailTable, type DetailStatusFilter } from "./KpiDetailTable";
 import { IssuesTable } from "./IssuesTable";
 import { StrategyScorecards } from "./StrategyScorecards";
 import { DashboardKpiDrawer } from "./DashboardKpiDrawer";
+import type { DashboardView } from "./useDashboardFilters";
 
 export function Dashboard() {
   const router = useRouter();
   const { user } = useAuth();
+  const t = useT();
   const scope = useDashboardScope();
+  const breakdownRef = useRef<HTMLDivElement>(null);
+
   const {
     year,
     quarter,
     groupBy,
+    view,
     setFilters,
     recordsQ,
     record,
@@ -63,20 +70,38 @@ export function Dashboard() {
     isError,
   } = scope;
 
+  const [selectedKpiId, setSelectedKpiId] = useState<number | null>(null);
+  const [tableStatusFilter, setTableStatusFilter] = useState<DetailStatusFilter>("all");
+
+  const openKpi = (kpiId: number) => setSelectedKpiId(kpiId);
+
+  const jumpToTable = (filter: HeadlineQuickFilter | "watch") => {
+    setTableStatusFilter(filter);
+    setFilters({ view: "table" });
+    window.requestAnimationFrame(() => {
+      breakdownRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
   const statuses = useMemo(() => statusesAsOf(scoped, year, quarter), [scoped, year, quarter]);
   const summary = useMemo(() => summarize(statuses), [statuses]);
   const targets = useMemo(() => targetsMet(statuses), [statuses]);
   const recording = useMemo(() => recordingMix(scoped, year, quarter), [scoped, year, quarter]);
+  const attention = useMemo(() => needsAttention(scoped, year, quarter), [scoped, year, quarter]);
   const issues = useMemo(() => issuesAsOf(scoped, year, quarter), [scoped, year, quarter]);
-  // Passing [] for categories on a group tab is deliberate: groupsInUse then
-  // finds every KPI orphaned, returns a single bucket, and quarterSeries emits
-  // the overall line only — which is what a single-group view wants.
-  const trend = useMemo(
+
+  const rawTrend = useMemo(
     () => quarterSeries(scoped, activeGroup === "all" ? categories : [], year),
     [scoped, categories, activeGroup, year],
   );
-  // Both read every group of the selected type, never `scoped` — the scorecards
-  // are how you get INTO a group, so they have to survive one being selected.
+  const trendLines = useMemo(
+    () =>
+      rawTrend.lines.map((l) =>
+        l.key === "overall" ? { ...l, label: t("dashboard.charts.overall") } : l,
+      ),
+    [rawTrend.lines, t],
+  );
+
   const byCategoryDetail = useMemo(
     () => categoryDetail(typed, categories, year, quarter),
     [typed, categories, year, quarter],
@@ -86,45 +111,27 @@ export function Dashboard() {
     [scoped, quarter, record?.startYear],
   );
 
-  // The stored name as written, title included (e.g. "อ.ดร.…"), with stray
-  // double spaces collapsed.
   const welcomeName = user.name.trim().replace(/\s+/g, " ");
-  // Thai has no spaces inside a name, so the browser may break a surname
-  // mid-word on narrow screens. Keep each word whole; lines break only at
-  // the real spaces between them.
-  const welcomeTitle = (
-    <>
-      Welcome,{" "}
-      {welcomeName.split(" ").map((word, i) => (
-        <Fragment key={i}>
-          {i > 0 && " "}
-          <span className="whitespace-nowrap">{word}</span>
-        </Fragment>
-      ))}
-    </>
-  );
-
-  const [selectedKpiId, setSelectedKpiId] = useState<number | null>(null);
-  const openKpi = (kpiId: number) => setSelectedKpiId(kpiId);
+  const welcomeTitle = t("dashboard.welcome", { name: welcomeName });
 
   if (!recordsQ.isLoading && !recordsQ.isError && !record) {
     return (
       <>
         <PageHeader
           title={welcomeTitle}
-          description="School of Health Sciences — performance at a glance."
+          description={t("dashboard.subtitleFallback")}
         />
-        <Card>
+        <Card className="rounded-xl border border-black/[0.07] shadow-card">
           <EmptyState
             icon="assessment"
-            title="No active performance record"
-            message="Activate a strategic set to start recording quarterly performance — this dashboard reads the active record."
+            title={t("dashboard.noActiveRecordTitle")}
+            message={t("dashboard.noActiveRecordMessage")}
             action={
               <Button
                 icon="arrow_forward"
                 onClick={() => router.push("/kpi-management/performance")}
               >
-                Performance Records
+                {t("dashboard.performanceRecordsCta")}
               </Button>
             }
           />
@@ -133,14 +140,19 @@ export function Dashboard() {
     );
   }
 
-  // Split into consts (rather than inlined below) only so JSX order stays
-  // easy to scan next to the rest of the render.
-  const currentQuarterAchievement = trend.rows.find((r) => r.quarter === `Q${quarter}`)?.overall;
-  const achievementDelta = quarterOverQuarterDelta(trend.rows, quarter);
+  const currentQuarterAchievement = rawTrend.rows.find((r) => r.quarter === `Q${quarter}`)?.overall;
+  const achievementDelta = quarterOverQuarterDelta(rawTrend.rows, quarter);
+
   const achievementByQuarterCard = (
-    <Card className="flex flex-col animate-fade-up shadow-chrome !border-0">
-      <CardHeader title="Achievement by Quarter" />
-      <CardBody className="flex flex-1 flex-col pt-0">
+    <Card className="flex flex-col rounded-xl border border-black/[0.07] shadow-card animate-fade-up">
+      <CardHeader
+        title={t("dashboard.charts.achievementByQuarter")}
+        subtitle={
+          trendLines.length > 1 ? t("dashboard.charts.legendHint") : undefined
+        }
+        className="border-b-black/[0.06]"
+      />
+      <CardBody className="flex flex-1 flex-col pt-sm">
         <div className="mb-md flex flex-wrap items-end gap-sm">
           <span className="text-display-lg font-bold leading-none text-on-surface tabular-nums">
             {typeof currentQuarterAchievement === "number" ? (
@@ -177,64 +189,46 @@ export function Dashboard() {
           )}
           <span className="text-caption-sm text-mute">
             {quarter === 1
-              ? "First quarter of the year"
+              ? t("dashboard.charts.firstQuarterOfYear")
               : achievementDelta != null
-                ? `vs Q${quarter - 1}`
-                : "No prior data to compare"}
+                ? t("dashboard.charts.vsPriorQuarter", { q: quarter - 1 })
+                : t("dashboard.charts.noPriorData")}
           </span>
         </div>
-        {/* mt-auto pins this chart and the Five-Year one to the bottom of their
-            equal-height cards, so their first and last gridlines line up. */}
         <div className="mt-auto">
           <AchievementTrendChart
-            data={trend.rows}
+            data={rawTrend.rows}
             xKey="quarter"
-            lines={trend.lines}
+            lines={trendLines}
             activeKey={`Q${quarter}`}
+            targetLabel={t("dashboard.charts.targetLine")}
           />
         </div>
-      </CardBody>
-    </Card>
-  );
-
-  const recordingStatusCard = (
-    <Card className="animate-fade-up shadow-chrome !border-0 [animation-delay:60ms]">
-      <CardHeader title="Recording Status" subtitle={`Year ${year} · as of Q${quarter}`} />
-      <CardBody className="pt-0">
-        {recording.total === 0 ? (
-          <EmptyState title="Nothing to record" />
-        ) : (
-          <RecordingDonut
-            data={recordingSlices(recording)}
-            centre={
-              <>
-                <span className="text-display-md leading-none text-on-surface tabular-nums">
-                  <CountUp value={recording.pctThisQuarter ?? 0} suffix="%" />
-                </span>
-                <span className="max-w-[7rem] text-center text-caption-sm leading-tight text-mute">
-                  recorded this quarter
-                </span>
-              </>
-            }
-          />
-        )}
       </CardBody>
     </Card>
   );
 
   const fiveYearTrajectoryCard = (
-    <Card className="flex flex-col animate-fade-up shadow-chrome !border-0 [animation-delay:60ms]">
+    <Card className="flex flex-col rounded-xl border border-black/[0.07] shadow-card animate-fade-up [animation-delay:60ms]">
       <CardHeader
-        title="Five-Year Trajectory"
-        subtitle={`Achievement at Q${quarter} of each year, against the 100% target line`}
+        title={t("dashboard.charts.fiveYearTrajectory")}
+        subtitle={t("dashboard.charts.fiveYearSubtitle", { q: quarter })}
+        className="border-b-black/[0.06]"
       />
-      <CardBody className="flex flex-1 flex-col pt-0">
+      <CardBody className="flex flex-1 flex-col pt-sm">
         <div className="mt-auto">
-          <TargetVsActualChart data={byYear} />
+          <TargetVsActualChart
+            data={byYear}
+            achievedLabel={t("dashboard.charts.achieved")}
+            targetLabel={t("dashboard.charts.target")}
+          />
         </div>
       </CardBody>
     </Card>
   );
+
+  const showScorecards =
+    activeGroup === "all" && view === "scorecards" && byCategoryDetail.length > 0;
 
   return (
     <>
@@ -243,20 +237,22 @@ export function Dashboard() {
         description={
           record
             ? `${record.name} · ${record.startYear}–${record.endYear}${
-                record.lastSyncedAt ? ` · synced ${formatDate(record.lastSyncedAt)}` : ""
+                record.lastSyncedAt
+                  ? ` · ${t("dashboard.syncedAt", { date: formatDate(record.lastSyncedAt) })}`
+                  : ""
               }`
-            : "Loading…"
+            : t("common.loading")
         }
         actions={
-          <div className="flex items-center gap-sm">
+          <div className="flex flex-wrap items-center gap-sm">
             <RecordPicker scope={scope} />
             <Button
               variant="outline"
               iconRight="chevron_right"
-              className="!h-[28px] rounded-lg"
+              className="h-[36px] rounded-lg"
               onClick={() => record && router.push(`/kpi-management/performance/${record.id}`)}
             >
-              Open Record
+              {t("dashboard.openRecord")}
             </Button>
           </div>
         }
@@ -270,86 +266,129 @@ export function Dashboard() {
         kpiType={activeType}
         kpiTypeItems={kpiTypeItems}
         onChange={setFilters}
-        // A group id belongs to one taxonomy, so it cannot survive a type
-        // change. The stale-group guard above would catch the render either
-        // way; clearing it here stops a dead ?g= lingering in the URL.
-        onTypeChange={(t) => setFilters({ type: t, group: "all" })}
+        onTypeChange={(type) => {
+          setTableStatusFilter("all");
+          setFilters({ type, group: "all" });
+        }}
         groupBy={groupBy}
-        // Same reason: a category id means nothing as an EdPEx group.
-        onGroupByChange={(gb) => setFilters({ groupBy: gb, group: "all" })}
+        onGroupByChange={(gb) => {
+          setTableStatusFilter("all");
+          setFilters({ groupBy: gb, group: "all" });
+        }}
       />
 
       <QueryBoundary isLoading={loading} isError={isError}>
         {kpis.length === 0 ? (
-          <Card>
+          <Card className="rounded-xl border border-black/[0.07] shadow-card">
             <EmptyState
               icon="stacked_bar_chart"
-              title="This record has no KPIs"
-              message="It was activated from a strategic set with no KPIs, or the sync has not run yet."
+              title={t("dashboard.noKpisTitle")}
+              message={t("dashboard.noKpisMessage")}
             />
           </Card>
         ) : typed.length === 0 ? (
-          // The toggle disables empty types, so this needs a hand-edited ?t= to
-          // reach — but it must not render a blank page when it is reached.
-          <Card>
+          <Card className="rounded-xl border border-black/[0.07] shadow-card">
             <EmptyState
               icon="filter_alt_off"
-              title="No KPIs of this type"
-              message={`This record has ${kpis.length} KPI(s), none of them ${activeType}. Pick another type above.`}
+              title={t("dashboard.noKpisOfTypeTitle")}
+              message={t("dashboard.noKpisOfTypeMessage", {
+                count: kpis.length,
+                type: activeType,
+              })}
             />
           </Card>
         ) : (
           <>
             <GroupTabs scope={scope} />
 
-            <HeadlineStats targets={targets} summary={summary} recording={recording} />
+            <HeadlineStats
+              targets={targets}
+              summary={summary}
+              recording={recording}
+              onQuickFilter={jumpToTable}
+            />
 
-            <div className="grid grid-cols-1 gap-md lg:grid-cols-[1fr_1fr_340px]">
+            <div className="grid grid-cols-1 gap-md lg:grid-cols-2 xl:grid-cols-[1fr_1fr_340px]">
               {achievementByQuarterCard}
               {fiveYearTrajectoryCard}
-              {recordingStatusCard}
+              <NeedsAttentionCard
+                items={attention}
+                onOpenKpi={openKpi}
+                onViewAll={jumpToTable}
+              />
             </div>
 
-            {/* Scorecards are the way into a strategy on "All Groups"; inside one,
-                the KPI Detail table below already covers that group's KPIs, so
-                nothing else renders here. */}
-            {activeGroup === "all" && byCategoryDetail.length > 0 && (
-              <StrategyScorecards
-                rows={byCategoryDetail}
-                onSelect={(g) => setFilters({ group: g })}
-                onOpenKpi={openKpi}
-              />
-            )}
-
-            <Card className="overflow-hidden animate-fade-up shadow-chrome !border-0">
-              <CardHeader
-                title="KPI Detail"
-                subtitle={`${statuses.length} KPI(s) · Year ${year} as of Q${quarter}`}
-                actions={
+            <div ref={breakdownRef} className="scroll-mt-[132px] flex flex-col gap-md">
+              <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-heading-lg text-on-surface">
+                    {t("dashboard.breakdown.title")}
+                  </h2>
+                  <p className="text-caption-sm text-mute">
+                    {t("dashboard.breakdown.subtitle", {
+                      count: statuses.length,
+                      year,
+                      quarter,
+                    })}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-sm">
+                  {activeGroup === "all" && byCategoryDetail.length > 0 && (
+                    <SegmentedControl
+                      items={[
+                        { id: "scorecards", label: t("dashboard.breakdown.viewScorecards") },
+                        { id: "table", label: t("dashboard.breakdown.viewTable") },
+                      ]}
+                      active={view}
+                      onChange={(id) => setFilters({ view: id as DashboardView })}
+                      ariaLabel={t("dashboard.breakdown.title")}
+                      selectionStyle="sliding"
+                      className="h-[36px]"
+                    />
+                  )}
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
                     iconRight="chevron_right"
+                    className="h-[36px] rounded-lg"
                     onClick={() =>
                       record && router.push(`/kpi-management/performance/${record.id}`)
                     }
                   >
-                    Record progress
+                    {t("dashboard.breakdown.recordProgress")}
                   </Button>
-                }
-              />
-              <KpiDetailTable
-                statuses={statuses}
-                groups={groups}
-                quarter={quarter}
-                onOpenKpi={openKpi}
-              />
-            </Card>
+                </div>
+              </div>
 
-            <Card className="overflow-hidden animate-fade-up shadow-chrome !border-0">
+              {showScorecards ? (
+                <StrategyScorecards
+                  rows={byCategoryDetail}
+                  onSelect={(g) => setFilters({ group: g })}
+                  onOpenKpi={openKpi}
+                />
+              ) : (
+                <Card className="overflow-hidden rounded-xl border border-black/[0.07] shadow-card animate-fade-up">
+                  <KpiDetailTable
+                    statuses={statuses}
+                    groups={groups}
+                    quarter={quarter}
+                    onOpenKpi={openKpi}
+                    statusFilter={tableStatusFilter}
+                    onStatusFilterChange={setTableStatusFilter}
+                  />
+                </Card>
+              )}
+            </div>
+
+            <Card className="overflow-hidden rounded-xl border border-black/[0.07] shadow-card animate-fade-up">
               <CardHeader
-                title="Issues & Remedies"
-                subtitle={`${issues.length} recorded · Year ${year} through Q${quarter}`}
+                title={t("dashboard.issues.title")}
+                subtitle={t("dashboard.issues.subtitle", {
+                  count: issues.length,
+                  year,
+                  quarter,
+                })}
+                className="border-b-black/[0.06]"
               />
               <IssuesTable rows={issues} onOpenKpi={openKpi} />
             </Card>

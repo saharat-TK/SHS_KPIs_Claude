@@ -118,7 +118,7 @@ export function KpiSeriesCard({
                     </span>
                     {m.rankingCode && (
                       <Badge tone="neutral">
-                        <span className="font-mono">{m.rankingCode}</span>
+                        <span className="font-sans font-medium tabular-nums">{m.rankingCode}</span>
                       </Badge>
                     )}
                   </div>
@@ -210,7 +210,7 @@ export function KpiSeriesCard({
                       <div className="flex shrink-0 items-center gap-xs">
                         {c.rankingCode && (
                           <Badge tone="neutral">
-                            <span className="font-mono">{c.rankingCode}</span>
+                            <span className="font-sans font-medium tabular-nums">{c.rankingCode}</span>
                           </Badge>
                         )}
                         {c.unit && <Badge tone="info">{c.unit}</Badge>}

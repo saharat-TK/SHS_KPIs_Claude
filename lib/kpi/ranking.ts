@@ -43,9 +43,10 @@ export function kpiTypeRankingPrefix(
   kpiType: string,
   kpiTypes?: RankingKpiTypeLike[],
 ): string {
-  if (kpiType === "strategic") return "K";
-  if (kpiType === "operational") return "O";
-  if (kpiType === "routine") return "R";
+  const normalized = kpiType.trim().toLowerCase();
+  if (normalized === "strategic") return "K";
+  if (normalized === "operational") return "O";
+  if (normalized === "routine") return "R";
   const match = kpiTypes?.find((t) => t.id === kpiType);
   const raw = match?.label ?? match?.kpiTypeName ?? kpiType;
   const letter = raw.match(/[A-Za-z]/)?.[0];

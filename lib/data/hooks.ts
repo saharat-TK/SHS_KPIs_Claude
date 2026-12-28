@@ -38,6 +38,7 @@ import {
   committeesRepo,
   committeeMembershipsRepo,
   dataSourcesRepo,
+  dataTableRepo,
   edpexRepo,
   type DataSourceColumnInput,
   type DataSourceBulkEntryInput,
@@ -102,6 +103,7 @@ export const qk = {
   kpiSeriesMembers: (seriesId: string) => ["kpiSeries", "members", seriesId] as const,
   kpiSeriesCandidates: (excludeSetId: number) => ["kpiSeries", "candidates", excludeSetId] as const,
   kpiSeriesHistory: (seriesId: string) => ["kpiSeries", "history", seriesId] as const,
+  continuousDataTable: ["dataTable", "continuous"] as const,
   libraryMetrics: (kpiId: number) => ["libraryMetrics", kpiId] as const,
   performanceRecords: ["performanceRecords"] as const,
   performanceRecord: (id: number) => ["performanceRecords", id] as const,
@@ -767,6 +769,13 @@ export const useKpiSeriesHistory = (seriesId: string | undefined) =>
     queryKey: qk.kpiSeriesHistory(seriesId ?? ""),
     queryFn: () => kpiSeriesRepo.history(seriesId!),
     enabled: !!seriesId,
+  });
+
+export const useContinuousDataTable = (opts?: { enabled?: boolean }) =>
+  useQuery({
+    queryKey: qk.continuousDataTable,
+    queryFn: () => dataTableRepo.continuous(),
+    enabled: opts?.enabled ?? true,
   });
 
 export function useUpdateLibraryKpiSeries(setId: number) {

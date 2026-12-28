@@ -31,6 +31,14 @@ const TONES = {
   headline_at_risk: { card: "!bg-[#dc2626] !border-[#dc2626]", muted: "text-white/80" },
 } as const;
 
+const ACCENTS = {
+  healthy: { border: "border-t-[3px] border-t-success", iconWrap: "bg-success/10 text-success" },
+  watch: { border: "border-t-[3px] border-t-warning", iconWrap: "bg-warning/10 text-warning" },
+  at_risk: { border: "border-t-[3px] border-t-error", iconWrap: "bg-error/10 text-error" },
+  info: { border: "border-t-[3px] border-t-link-blue", iconWrap: "bg-link-blue/10 text-link-blue" },
+  neutral: { border: "border-t-[3px] border-t-hairline", iconWrap: "bg-surface-container text-mute" },
+} as const;
+
 export function StatCard({
   label,
   value,
@@ -38,6 +46,10 @@ export function StatCard({
   delta,
   icon,
   tone = "default",
+  accent,
+  footer,
+  onClick,
+  active = false,
   className,
   animate = false,
   digits = 0,
@@ -53,6 +65,15 @@ export function StatCard({
   /** Tints the card: "soft" to group status-free stats, or a Health value to
    *  show threshold status. Omit for the plain white card. */
   tone?: keyof typeof TONES;
+  /** Clean-white modern analytics style: colored top accent bar + soft tinted
+   *  icon pill instead of a full-card fill. */
+  accent?: keyof typeof ACCENTS;
+  /** Optional footer slot beneath the delta (e.g. a stacked progress bar). */
+  footer?: React.ReactNode;
+  /** Turns the card into an interactive trigger button. */
+  onClick?: () => void;
+  /** Visual highlight when the card's quick filter is active. */
+  active?: boolean;
   className?: string;
   /** Count the value up from zero on mount and on every change. Numeric values
    *  only — a string value is always rendered as given. */
@@ -72,6 +93,7 @@ export function StatCard({
   visual?: React.ReactNode;
 }) {
   const toneClasses = TONES[tone];
+  const accentStyle = accent ? ACCENTS[accent] : null;
   const figure = emphasis === "figure";
   const inverse = tone.startsWith("headline_");
   const dirColor =
@@ -91,16 +113,29 @@ export function StatCard({
 
   const body = (
     <>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-sm">
         <span
           className={cn(
-            figure ? "text-utility-xs uppercase" : "text-label-md",
+            figure ? "text-utility-xs uppercase tracking-wide" : "text-label-md",
             toneClasses.muted,
           )}
         >
           {kpiLabel(label)}
         </span>
-        {icon && !visual && <Icon name={icon} size={20} className={inverse ? "text-white" : "text-primary"} />}
+        {icon && !visual && (
+          accentStyle ? (
+            <span
+              className={cn(
+                "grid h-8 w-8 shrink-0 place-items-center rounded-lg",
+                accentStyle.iconWrap,
+              )}
+            >
+              <Icon name={icon} size={18} />
+            </span>
+          ) : (
+            <Icon name={icon} size={20} className={inverse ? "text-white" : "text-primary"} />
+          )
+        )}
       </div>
       <div className="flex items-end gap-xs">
         <span
@@ -128,27 +163,42 @@ export function StatCard({
           {delta.value}
         </span>
       )}
+      {footer}
     </>
   );
 
+  const cardClasses = cn(
+    visual ? "flex items-center gap-md" : "flex flex-col gap-sm",
+    figure ? "p-md" : "p-lg",
+    accentStyle && "rounded-xl border border-black/[0.07] bg-surface-lowest shadow-card",
+    accentStyle?.border,
+    toneClasses.card,
+    active && "ring-2 ring-primary ring-offset-1",
+    onClick &&
+      "w-full cursor-pointer text-left transition-all hover:shadow-card-hover hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0",
+    className,
+  );
+
+  const content = visual ? (
+    <>
+      <div className="flex min-w-0 flex-1 flex-col gap-sm">{body}</div>
+      {visual}
+    </>
+  ) : (
+    body
+  );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} title={title} className={cardClasses}>
+        {content}
+      </button>
+    );
+  }
+
   return (
-    <Card
-      title={title}
-      className={cn(
-        visual ? "flex items-center gap-md" : "flex flex-col gap-sm",
-        figure ? "p-md" : "p-lg",
-        toneClasses.card,
-        className,
-      )}
-    >
-      {visual ? (
-        <>
-          <div className="flex min-w-0 flex-1 flex-col gap-sm">{body}</div>
-          {visual}
-        </>
-      ) : (
-        body
-      )}
+    <Card title={title} className={cardClasses}>
+      {content}
     </Card>
   );
 }

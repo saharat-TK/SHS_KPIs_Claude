@@ -111,6 +111,8 @@ const config: Config = {
       },
       boxShadow: {
         chrome: "0 0 5px 0 rgba(0,0,0,0.1)",
+        card: "0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)",
+        "card-hover": "0 6px 18px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04)",
       },
       // Motion is deliberately short and linear-ish — "precise instrument", not
       // bounce. Everything here is disabled under prefers-reduced-motion by the
