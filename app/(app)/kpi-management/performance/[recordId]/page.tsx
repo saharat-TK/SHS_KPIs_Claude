@@ -65,20 +65,17 @@ const STATUS_TONE: Record<PerformanceStatus, "success" | "neutral" | "warning"> 
   inactive: "neutral",
   completed: "warning",
 };
-// Keyed on the seeded ids; kpi_type is user-extensible now, so unknown ids fall
-// back to a neutral tone rather than rendering undefined.
-const TYPE_TONE: Record<string, "primary" | "info" | "neutral"> = {
-  strategic: "primary",
-  operational: "info",
-  routine: "neutral",
-};
 const FALLBACK_TYPE_LABELS = new Map<string, string>(
   KPI_TYPES.map((type) => [type.id, type.label]),
 );
 // Every column but KPI Name reads one step quieter: 90% of the table's
 // body-sm (16.25px). Badges carry their own size and are unaffected.
 const SECONDARY_CELL = "text-[14.625px]";
-type SortKey = "ranking" | "name" | "type" | "annualTarget" | "currentProgress" | "approvalLock";
+const STICKY_NO_COL =
+  "w-[76px] min-w-[76px] max-w-[76px] whitespace-nowrap md:sticky md:left-0 bg-surface-lowest";
+const STICKY_NAME_COL =
+  "min-w-[280px] max-w-[440px] md:sticky md:left-[76px] bg-surface-lowest md:after:pointer-events-none md:after:absolute md:after:inset-y-0 md:after:right-0 md:after:w-px md:after:bg-hairline md:shadow-[4px_0_8px_-4px_rgba(15,23,42,0.08)]";
+type SortKey = "ranking" | "name" | "annualTarget" | "currentProgress" | "approvalLock";
 type SortState = { key: SortKey; dir: "asc" | "desc" };
 
 export default function PerformanceRecordPage() {
@@ -151,7 +148,7 @@ function PerformanceRecordDetail() {
   const [cat, setCat] = useState<string>("all");
   const [selectedKpiType, setSelectedKpiType] = useState<string>("strategic");
   const [committeeFilter, setCommitteeFilter] = useState<string>("all");
-  const [committeeQuery, setCommitteeQuery] = useState("");
+  const [kpiQuery, setKpiQuery] = useState("");
   // Rows start sorted by No. (natural A–Z, unranked last); a header click changes it.
   const [sort, setSort] = useState<SortState | null>({ key: "ranking", dir: "asc" });
   // Clicking a KPI row opens its full editable detail in a right-side drawer
@@ -220,15 +217,13 @@ function PerformanceRecordDetail() {
     restrictionActive && committeeFilter === "all"
       ? (defaultRestrictedCommitteeId ?? "all")
       : committeeFilter;
-  // Filters only the card rail; the selected committee stays keyed off the full
-  // list, so searching never clears the current selection.
-  const visibleCommittees = useMemo(() => {
-    const base = restrictionActive
-      ? committees.filter((c) => myCommitteeIds!.has(c.id))
-      : committees;
-    const q = committeeQuery.trim().toLowerCase();
-    return q ? base.filter((c) => c.name.toLowerCase().includes(q)) : base;
-  }, [committees, committeeQuery, restrictionActive, myCommitteeIds]);
+  const selectableCommittees = useMemo(
+    () =>
+      restrictionActive
+        ? committees.filter((c) => myCommitteeIds!.has(c.id))
+        : committees,
+    [committees, restrictionActive, myCommitteeIds],
+  );
   const typeLabel = (id: string) =>
     kpiTypeById.get(id)?.kpiTypeName ?? FALLBACK_TYPE_LABELS.get(id) ?? id;
   const isAdmin = can("configure_kpis");
@@ -278,65 +273,37 @@ function PerformanceRecordDetail() {
     () => committeeScoped.filter((k) => k.kpiType === activeKpiType),
     [committeeScoped, activeKpiType],
   );
-  // KPI-type scope WITHOUT the committee filter — i.e. what "All Committees"
-  // already shows. Used only as a stable reference for tab labels/counts so
-  // the tab bar's rendered width never changes across committee selections
-  // (see `tabs` below).
-  const typeOnlyScoped = useMemo(
-    () => kpis.filter((k) => k.kpiType === activeKpiType),
-    [kpis, activeKpiType],
-  );
-  // Every category tab always renders (same labels/counts as "All
-  // Committees"), so the row's footprint is identical no matter which
-  // committee is selected. Categories with no KPIs under the *currently
-  // selected* committee are marked hidden — invisible and non-interactive,
-  // but still occupying their slot — rather than removed, so the tab bar
-  // never shrinks or grows when switching committees. The "All" (category)
-  // tab is unaffected: always visible, count reflects the current selection.
   const tabs = useMemo(() => {
-    const visibleCategoryIds =
-      effectiveCommitteeFilter === "all"
-        ? null // null = every category is visible; no need to build the set.
-        : new Set(
-            activeCategories
-              .filter((category) =>
-                typeScoped.some(
-                  (kpi) => categoryIdForKpiType(kpi, activeKpiType) === category.id,
-                ),
-              )
-              .map((category) => category.id),
-          );
     const categoryTabs = activeCategories
       .map((category) => ({
         id: category.id,
         label: category.label,
-        count: typeOnlyScoped.filter(
+        count: typeScoped.filter(
           (kpi) => categoryIdForKpiType(kpi, activeKpiType) === category.id,
         ).length,
-        hidden: visibleCategoryIds != null && !visibleCategoryIds.has(category.id),
       }))
-      // Visible tabs stay packed to the left, right next to "All"; hidden
-      // (empty-for-this-committee) tabs are pushed after them. A stable sort
-      // keeps each group in its original category order.
-      .sort((a, b) => Number(a.hidden) - Number(b.hidden));
-    return [
-      { id: "all", label: "All", count: typeScoped.length, hidden: false },
-      ...categoryTabs,
-    ];
-  }, [activeCategories, typeScoped, typeOnlyScoped, activeKpiType, effectiveCommitteeFilter]);
+      .filter((tab) => effectiveCommitteeFilter === "all" || tab.count > 0);
+    return [{ id: "all", label: "All", count: typeScoped.length }, ...categoryTabs];
+  }, [activeCategories, typeScoped, activeKpiType, effectiveCommitteeFilter]);
   // Falls back to "all" whenever the active category's tab isn't in the list
-  // above, or is present but hidden — e.g. it disappeared after switching to a
-  // committee/type with no KPIs left in that category.
-  const activeCat = tabs.some((tab) => tab.id === cat && !tab.hidden) ? cat : "all";
-  const rows = useMemo(
-    () =>
+  // above — e.g. it disappeared after switching to a committee/type with no
+  // KPIs left in that category.
+  const activeCat = tabs.some((tab) => tab.id === cat) ? cat : "all";
+  const rows = useMemo(() => {
+    const catRows =
       activeCat === "all"
         ? typeScoped
         : typeScoped.filter(
             (kpi) => categoryIdForKpiType(kpi, activeKpiType) === activeCat,
-          ),
-    [typeScoped, activeCat, activeKpiType],
-  );
+          );
+    const q = kpiQuery.trim().toLowerCase();
+    if (!q) return catRows;
+    return catRows.filter(
+      (kpi) =>
+        kpi.name.toLowerCase().includes(q) ||
+        (kpi.rankingCode ?? "").toLowerCase().includes(q),
+    );
+  }, [typeScoped, activeCat, activeKpiType, kpiQuery]);
   const selectedTypeTotal = useMemo(
     () => kpis.filter((kpi) => kpi.kpiType === activeKpiType).length,
     [kpis, activeKpiType],
@@ -368,10 +335,6 @@ function PerformanceRecordDetail() {
           return kpi.rankingCode ?? null;
         case "name":
           return kpi.name;
-        case "type":
-          // Sort by the type's own order (Strategic → Operational → Routine),
-          // not alphabetically by its id.
-          return kpiTypeById.get(kpi.kpiType)?.sortOrder ?? 99;
         case "annualTarget":
           return targetForYear(kpi.annualTargets, selectedYear);
         case "currentProgress":
@@ -402,7 +365,7 @@ function PerformanceRecordDetail() {
             });
       return sort.dir === "asc" ? comparison : -comparison;
     });
-  }, [rows, sort, selectedYear, approvalLockForKpi, kpiTypeById]);
+  }, [rows, sort, selectedYear, approvalLockForKpi]);
   const toggleSort = (key: SortKey) =>
     setSort((current) =>
       current?.key === key
@@ -469,9 +432,9 @@ function PerformanceRecordDetail() {
         }
       />
 
-      <div className="flex flex-col gap-md rounded-lg bg-surface-lowest px-md py-sm shadow-md 2xl:flex-row 2xl:items-center 2xl:justify-between">
-        <div className="flex flex-col gap-sm">
-          <div className="flex flex-wrap items-center gap-sm text-label-md">
+      <div className="rounded-lg bg-surface-lowest shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-sm border-b border-hairline/70 px-md py-sm text-label-md">
+          <div className="flex flex-wrap items-center gap-sm">
             <Icon name="event_available" size={18} className="text-stone" />
             <Badge tone={openCount > 0 ? "success" : "neutral"}>{openCount} / 20 open</Badge>
             <span className="text-mute">
@@ -479,26 +442,55 @@ function PerformanceRecordDetail() {
                 ? `Recording open: ${openByYear}`
                 : "No recording periods are open."}
             </span>
-            {isAdmin && (
-              <span className="text-body-sm text-stone">
-                Manage open/closed quarters from the Records list → Recording periods.
-              </span>
-            )}
           </div>
+          {isAdmin && (
+            <span className="text-body-sm text-stone">
+              Manage open/closed quarters from Records list → Recording periods.
+            </span>
+          )}
         </div>
-        {/* Keep the filters on their own full-width row until the viewport is
-            wide enough for the recording summary and all four controls. The
-            toggle is the last independent flex item, so it wraps last. */}
-        <div className="flex w-full flex-wrap items-end gap-md 2xl:w-auto 2xl:shrink-0 2xl:justify-end">
-          {/* flex-nowrap: Year and Quarter must stay paired on one row at
-              every width, even if Committee wraps to its own line above
-              them. */}
+        <div className="flex flex-wrap items-end gap-md px-md py-md">
+          <div className="flex flex-col gap-xs">
+            <span className="text-label-md text-on-surface">KPI Type</span>
+            <SegmentedControl
+              items={kpiTypeOptions}
+              active={activeKpiType}
+              onChange={(typeId) => {
+                setSelectedKpiType(typeId);
+                setCat("all");
+              }}
+              ariaLabel="KPI type"
+              selectionStyle="sliding"
+              className="h-[36px]"
+            />
+          </div>
+          <Field label="Committee">
+            <Select
+              value={effectiveCommitteeFilter}
+              disabled={restrictionActive && selectableCommittees.length <= 1}
+              onChange={(e) => {
+                setCommitteeFilter(e.target.value);
+                setCat("all");
+              }}
+              className="h-[36px] w-full sm:w-auto sm:min-w-[220px] sm:max-w-[300px] rounded-lg"
+            >
+              {!restrictionActive && (
+                <option value="all">All Committees ({kpis.length})</option>
+              )}
+              {selectableCommittees.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({committeeKpiCounts.get(c.id) ?? 0})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div aria-hidden="true" className="hidden self-stretch border-l border-hairline/70 lg:block" />
           <div className="flex flex-nowrap items-end gap-md">
             <Field label="Year">
               <Select
                 value={String(selectedYear)}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="!h-[28px] w-auto min-w-[110px] rounded-lg"
+                className="h-[36px] w-auto min-w-[130px] rounded-lg"
               >
                 {[1, 2, 3, 4, 5].map((yearNo) => (
                   <option key={yearNo} value={yearNo}>
@@ -511,7 +503,7 @@ function PerformanceRecordDetail() {
               <Select
                 value={String(approvalQuarter)}
                 onChange={(e) => setApprovalQuarter(Number(e.target.value))}
-                className="!h-[28px] w-auto min-w-[90px] rounded-lg"
+                className="h-[36px] w-auto min-w-[110px] rounded-lg"
               >
                 {[1, 2, 3, 4].map((quarterNo) => (
                   <option key={quarterNo} value={quarterNo}>
@@ -521,115 +513,21 @@ function PerformanceRecordDetail() {
               </Select>
             </Field>
           </div>
-          <div className="flex flex-col gap-xs">
-            <span className="text-label-md text-on-surface">KPI Type</span>
-            <SegmentedControl
-              items={kpiTypeOptions}
-              active={activeKpiType}
-              onChange={(typeId) => {
-                setSelectedKpiType(typeId);
-                setCat("all");
-              }}
-              ariaLabel="KPI type"
-              selectionStyle="sliding"
-              className="h-[28px]"
+          <div className="w-full sm:w-[220px] xl:ml-auto xl:w-[250px]">
+            <SearchInput
+              placeholder="Search KPI…"
+              value={kpiQuery}
+              onChange={(e) => setKpiQuery(e.target.value)}
+              className="h-[36px] rounded-lg"
             />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-lg lg:grid-cols-[246px_1fr]">
-        <div className="flex flex-col gap-sm">
-          <SearchInput
-            placeholder="Search committees…"
-            value={committeeQuery}
-            onChange={(e) => setCommitteeQuery(e.target.value)}
-          />
-          <div className="flex flex-col gap-sm overflow-y-auto scroll-thin pr-tiny" style={{ maxHeight: 673 }}>
-            {/* Pinned reset card — always shown, unaffected by the search.
-                Hidden for a committee-role user restricted to their own
-                committee(s): they never see the record's full KPI total. */}
-            {!restrictionActive && (
-              <button
-                onClick={() => setCommitteeFilter("all")}
-                className={cn(
-                  "shrink-0 rounded-lg border p-md text-left transition-colors",
-                  effectiveCommitteeFilter === "all"
-                    ? "border-primary-container bg-primary-container text-white shadow-md"
-                    : "border-hairline bg-surface-lowest hover:bg-surface-soft",
-                )}
-              >
-                <p
-                  className={cn(
-                    "text-[17px] font-bold leading-tight",
-                    effectiveCommitteeFilter === "all" ? "text-white" : "text-on-surface",
-                  )}
-                >
-                  All Committees
-                </p>
-                <div
-                  className={cn(
-                    "mt-sm flex items-center gap-lg text-caption-sm",
-                    effectiveCommitteeFilter === "all" ? "text-white/80" : "text-mute",
-                  )}
-                >
-                  <span className="inline-flex items-center gap-xs">
-                    <Icon name="assessment" size={16} />
-                    {kpis.length} KPIs
-                  </span>
-                </div>
-              </button>
-            )}
-            {visibleCommittees.length === 0 ? (
-              <p className="p-lg text-center text-caption-sm text-mute">No committees match.</p>
-            ) : (
-              visibleCommittees.map((c) => {
-                const on = c.id === effectiveCommitteeFilter;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => setCommitteeFilter(c.id)}
-                    className={cn(
-                      "shrink-0 rounded-lg border p-md text-left transition-colors",
-                      on
-                        ? "border-primary-container bg-primary-container text-white shadow-md"
-                        : "border-hairline bg-surface-lowest hover:bg-surface-soft",
-                    )}
-                  >
-                    <p
-                      className={cn(
-                        "line-clamp-2 text-[17px] font-bold leading-tight",
-                        on ? "text-white" : "text-on-surface",
-                      )}
-                    >
-                      {c.name}
-                    </p>
-                    <div
-                      className={cn(
-                        "mt-sm flex items-center gap-lg text-caption-sm",
-                        on ? "text-white/80" : "text-mute",
-                      )}
-                    >
-                      <span className="inline-flex items-center gap-xs">
-                        <Icon name="target" size={16} />
-                        {c.keyMetric}
-                      </span>
-                      <span className="inline-flex items-center gap-xs">
-                        <Icon name="assessment" size={16} />
-                        {committeeKpiCounts.get(c.id) ?? 0} KPIs
-                      </span>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
+      <div className="min-w-0 flex flex-col gap-md">
+        <Tabs items={tabs} active={activeCat} onChange={setCat} variant="filled" />
 
-        <div className="flex flex-col gap-md">
-          <Tabs items={tabs} active={activeCat} onChange={setCat} variant="filled" />
-
-          <Card elevated className="overflow-hidden">
+        <Card elevated className="min-w-0 w-full overflow-hidden">
         <QueryBoundary isLoading={kpisQ.isLoading} isError={kpisQ.isError}>
           {rows.length === 0 ? (
             <EmptyState
@@ -641,15 +539,16 @@ function PerformanceRecordDetail() {
               message={
                 selectedTypeTotal === 0
                   ? `This performance record contains no KPIs assigned the ${typeLabel(activeKpiType)} type.`
-                  : "Try a different committee or category."
+                  : kpiQuery.trim()
+                    ? "Try a different search term, committee, or category."
+                    : "Try a different committee or category."
               }
             />
           ) : (
-            <Table>
+            <Table className="min-w-[980px]">
               <colgroup>
-                <col style={{ width: "76px", minWidth: "68px" }} />
-                <col style={{ width: "32%", minWidth: "280px" }} />
-                <col />
+                <col style={{ width: "76px" }} />
+                <col style={{ minWidth: "280px" }} />
                 <col />
                 <col />
                 <col />
@@ -664,7 +563,7 @@ function PerformanceRecordDetail() {
                     sortable
                     sortDir={sort?.key === "ranking" ? sort.dir : null}
                     onSort={() => toggleSort("ranking")}
-                    className="whitespace-nowrap"
+                    className={cn(STICKY_NO_COL, "md:z-20")}
                   >
                     No.
                   </Th>
@@ -672,45 +571,41 @@ function PerformanceRecordDetail() {
                     sortable
                     sortDir={sort?.key === "name" ? sort.dir : null}
                     onSort={() => toggleSort("name")}
+                    className={cn(STICKY_NAME_COL, "whitespace-nowrap md:z-20")}
                   >
                     KPI Name
-                  </Th>
-                  <Th
-                    sortable
-                    sortDir={sort?.key === "type" ? sort.dir : null}
-                    onSort={() => toggleSort("type")}
-                    align="center"
-                  >
-                    Type
                   </Th>
                   <Th
                     sortable
                     sortDir={sort?.key === "annualTarget" ? sort.dir : null}
                     onSort={() => toggleSort("annualTarget")}
                     align="right"
+                    className="whitespace-nowrap"
                   >
                     Annual Target
                   </Th>
-                  <Th align="center">Unit</Th>
+                  <Th align="center" className="whitespace-nowrap">Unit</Th>
                   <Th
                     sortable
                     sortDir={sort?.key === "currentProgress" ? sort.dir : null}
                     onSort={() => toggleSort("currentProgress")}
                     align="center"
+                    className="whitespace-nowrap"
                   >
                     Current Progress
                   </Th>
-                  <Th align="center">Sub-KPIs</Th>
-                  <Th align="center">Roll-up</Th>
+                  <Th align="center" className="whitespace-nowrap">Sub-KPIs</Th>
+                  <Th align="center" className="whitespace-nowrap">Roll-up</Th>
                   <Th
                     sortable
                     sortDir={sort?.key === "approvalLock" ? sort.dir : null}
                     onSort={() => toggleSort("approvalLock")}
                     align="center"
+                    className="whitespace-nowrap"
                   >
                     Approval Lock
                   </Th>
-                  <Th align="right">Actions</Th>
+                  <Th align="right" className="whitespace-nowrap">Actions</Th>
                 </tr>
               </thead>
               <tbody>
@@ -731,27 +626,35 @@ function PerformanceRecordDetail() {
                         })
                       : null;
                   return (
-                    <Tr key={k.id} onClick={() => setSelectedKpiId(k.id)}>
-                      <Td className={cn(SECONDARY_CELL, "font-sans font-medium tabular-nums whitespace-nowrap")}>
+                    <Tr key={k.id} className="group" onClick={() => setSelectedKpiId(k.id)}>
+                      <Td
+                        className={cn(
+                          SECONDARY_CELL,
+                          STICKY_NO_COL,
+                          "font-sans font-medium tabular-nums md:z-10 group-hover:bg-surface-soft transition-colors",
+                        )}
+                      >
                         {k.rankingCode ? (
                           k.rankingCode
                         ) : (
                           <span className="text-caption-sm text-mute">—</span>
                         )}
                       </Td>
-                      <Td className="text-[15px] font-medium">{k.name}</Td>
-                      <Td align="center" className={SECONDARY_CELL}>
-                        <Badge tone={TYPE_TONE[k.kpiType] ?? "neutral"}>
-                          {typeLabel(k.kpiType)}
-                        </Badge>
+                      <Td
+                        className={cn(
+                          STICKY_NAME_COL,
+                          "text-[15px] font-medium md:z-10 group-hover:bg-surface-soft transition-colors",
+                        )}
+                      >
+                        {k.name}
                       </Td>
-                      <Td align="right" className={SECONDARY_CELL}>
+                      <Td align="right" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         {annualTarget == null ? "—" : formatNumber(annualTarget, 2)}
                       </Td>
-                      <Td align="center" className={SECONDARY_CELL}>
+                      <Td align="center" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         {k.unit || "—"}
                       </Td>
-                      <Td align="center" className={SECONDARY_CELL}>
+                      <Td align="center" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         {current == null ? (
                           <span className="text-caption-sm text-mute">—</span>
                         ) : (
@@ -769,13 +672,13 @@ function PerformanceRecordDetail() {
                           </div>
                         )}
                       </Td>
-                      <Td align="center" className={SECONDARY_CELL}>{k.metricCount ?? 0}</Td>
-                      <Td align="center" className={SECONDARY_CELL}>
+                      <Td align="center" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>{k.metricCount ?? 0}</Td>
+                      <Td align="center" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         <Badge tone={k.hasChildren ? "info" : "neutral"}>
                           {k.hasChildren ? "computed" : "direct entry"}
                         </Badge>
                       </Td>
-                      <Td align="center" className={SECONDARY_CELL}>
+                      <Td align="center" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         {approvalsLoading ? (
                           <span className="text-caption-sm text-mute">Loading…</span>
                         ) : approvalLock?.lock?.locked ? (
@@ -787,7 +690,7 @@ function PerformanceRecordDetail() {
                           <span className="text-caption-sm text-mute">—</span>
                         )}
                       </Td>
-                      <Td align="right" className={SECONDARY_CELL}>
+                      <Td align="right" className={cn(SECONDARY_CELL, "whitespace-nowrap")}>
                         <button
                           aria-label={approvalLock?.lock?.locked ? "View progress" : "Record progress"}
                           title={approvalLock?.lock?.locked ? "View progress" : "Record progress"}
@@ -807,8 +710,7 @@ function PerformanceRecordDetail() {
             </Table>
           )}
         </QueryBoundary>
-          </Card>
-        </div>
+        </Card>
       </div>
 
       <PerfKpiDetailDrawer
